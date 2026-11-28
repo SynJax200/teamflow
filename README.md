@@ -9,11 +9,11 @@ TeamFlow is a multi-tenant project and workforce-management SaaS reference appli
 - Blazor WebAssembly and MudBlazor UI for authentication, workspaces, members, projects, Kanban boards, task details, activity, notifications, and exports.
 - SignalR project groups with membership revalidation.
 - Transactional email outbox delivered through authenticated gRPC and MailKit/SMTP.
-- Private local or Azure Blob attachment storage, generated storage names, file-signature checks, and a 10 MB limit.
+- Private local, PostgreSQL, or Azure Blob attachment storage, generated storage names, file-signature checks, and a 10 MB limit.
 - Durable export job records with an in-memory processing queue and execution-time membership validation.
 - Structured Serilog logs, Seq sink, PostgreSQL readiness health check, ProblemDetails, fixed-window auth rate limiting, and Development OpenAPI.
 - Unit, bUnit, PostgreSQL integration, Playwright E2E, security, concurrency, and reliability tests.
-- Docker Compose, GitHub Actions, deployment documentation, Northflank free-hosting specifications, and Azure Bicep infrastructure.
+- Docker Compose, GitHub Actions, deployment documentation, a card-free Render + Neon Blueprint, Northflank specifications, and Azure Bicep infrastructure.
 
 ## Repository map
 
@@ -31,6 +31,8 @@ TeamFlow is a multi-tenant project and workforce-management SaaS reference appli
 | `docs` | Architecture, security, ADRs, API guide, runbook, and evidence |
 | `infra` | Azure Bicep deployment template |
 | `deploy/northflank` | Dry-run-first PaaS deployment specifications and script |
+| `deploy/render` | Single-container card-free Render runtime and Nginx configuration |
+| `render.yaml` | Render Free Blueprint; Neon connection and SMTP values are entered securely |
 | `.github/workflows` | Continuous integration and E2E workflow |
 
 ## Quick start with Docker Compose
@@ -110,5 +112,6 @@ The Playwright suite starts from a running Compose stack. Demo capture writes sc
 - Workspace permissions are not separate per-project permissions, and there is no platform-wide administrator.
 - `SecurityEvents` is append-oriented by application convention, not by a database immutability trigger.
 - Local storage and Mailpit are development providers. Azure Blob compiles and is configuration-tested, but live Azure/Azurite end-to-end behavior and Azure deployment remain unverified.
-- The supplied Azure Bicep and Northflank specifications are deployment-ready source, not evidence of a successful cloud deployment.
+- The supplied Azure Bicep and Northflank specifications are deployment-ready source, not evidence of a successful cloud deployment. The Render Blueprint is also source until a public URL passes the verification checklist.
+- The card-free Render topology uses Neon for durable application records, file bytes, and Data Protection keys. Its free instance still spins down when idle and is not production-grade.
 - The Northflank composite topology uses local persistent storage for uploads and Data Protection keys; backup/restore and account-specific free-tier quota/cost still require operational verification.

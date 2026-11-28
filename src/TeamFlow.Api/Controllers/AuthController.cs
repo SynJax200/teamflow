@@ -195,7 +195,9 @@ public sealed class AuthController : ControllerBase
         if (user is null)
             return Accepted();
         var token = await _users.GeneratePasswordResetTokenAsync(user);
-        var configuredUrl = _configuration["Web:BaseUrl"] ?? "http://localhost:8080";
+        var configuredUrl = _configuration["RENDER_EXTERNAL_URL"];
+        if (string.IsNullOrWhiteSpace(configuredUrl))
+            configuredUrl = _configuration["Web:BaseUrl"] ?? "http://localhost:8080";
         if (!Uri.TryCreate(configuredUrl, UriKind.Absolute, out var webBaseUrl) ||
             (webBaseUrl.Scheme != Uri.UriSchemeHttp && webBaseUrl.Scheme != Uri.UriSchemeHttps))
             throw new InvalidOperationException("Web:BaseUrl must be an absolute HTTP(S) URL.");

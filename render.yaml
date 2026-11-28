@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: teamflow
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    autoDeployTrigger: commit
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+      - key: PORT
+        value: "10000"
+      - key: API_UPSTREAM
+        value: http://127.0.0.1:8080
+      - key: ConnectionStrings__Postgres
+        sync: false
+      - key: Jwt__Issuer
+        value: teamflow-api
+      - key: Jwt__Audience
+        value: teamflow-web
+      - key: Jwt__SigningKey
+        generateValue: true
+      - key: TEAMFLOW_GRPC_API_KEY
+        generateValue: true
+      - key: GrpcNotifications__Address
+        value: http://127.0.0.1:8081
+      - key: Smtp__Host
+        sync: false
+      - key: Smtp__Port
+        value: "2525"
+      - key: Smtp__UseStartTls
+        value: "true"
+      - key: Smtp__Username
+        sync: false
+      - key: Smtp__Password
+        sync: false
+      - key: Smtp__From
+        sync: false
+      - key: Smtp__TimeoutSeconds
+        value: "20"
+      - key: FileStorage__Provider
+        value: Postgres
+      - key: DataProtection__Provider
+        value: Postgres
+      - key: Database__AutoMigrate
+        value: "true"
+      - key: Seed__Enabled
+        value: "false"
+      - key: Serilog__SeqUrl
+        value: ""

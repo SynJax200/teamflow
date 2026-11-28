@@ -1,6 +1,6 @@
 # Verification report
 
-Verified locally on 2026-11-28 against the final source tree. Counts below are observed results, not estimates.
+Verified locally on 2026-11-29 against the final source tree. Counts below are observed results, not estimates. The Render + Neon shape has been rehearsed locally with the production composite image and PostgreSQL-backed durable storage; no cloud resource or public URL has been created.
 
 ## Automated quality gates
 
@@ -10,15 +10,16 @@ Verified locally on 2026-11-28 against the final source tree. Counts below are o
 | EF Core pending-model check | Passed; no model changes since the last migration | `dotnet ef migrations has-pending-model-changes --configuration Release --no-build` |
 | Unit tests | 33/33 passed | Linux `teamflow-tests:latest` image |
 | bUnit component tests | 9/9 passed | Linux `teamflow-tests:latest` image |
-| PostgreSQL integration tests | 20/20 passed | PostgreSQL 17 disposable database on the Compose network |
+| PostgreSQL integration tests | 22/22 passed | PostgreSQL 17 disposable database on the Compose network |
 | Playwright browser tests | 14/14 passed across final-source runs: 13 production-shape + 1 Development password reset | Chromium through the same-origin proxy; Development reset used the Development API |
 | API smoke | Passed | Health, tenant denial, invitation/reset email, refresh rotation, reuse revocation |
 | gRPC smoke | Passed | Missing/invalid key rejection and authenticated Mailpit delivery |
-| Nginx configuration | Passed | `nginx -t` inside the running web container |
-| Same-origin readiness | Passed | `GET http://localhost:8080/health/ready` returned healthy |
-| MudBlazor stylesheet | Passed | `_content/MudBlazor/MudBlazor.min.css` returned HTTP 200 through Nginx |
-| Runtime configuration caching | Passed | `runtime-config.js` returned `Cache-Control: no-store, must-revalidate` |
-| Composite restart/persistence | Passed | Clean shutdown exit 0; API ready; Notifications healthy; refresh session, attachment, Data Protection key, and WebSocket upgrade survived restart |
+| Card-free composite image | Passed | Production Nginx + API + Notifications image; same-origin readiness, static assets, and runtime configuration |
+| Production notification delivery | Passed | HTTP/2 gRPC boundary and SMTP delivery to Mailpit |
+| Card-free restart persistence | Passed | Account/task, attachment bytes, export bytes, and a pre-restart password-reset token survived container restart |
+| Card-free browser flow | Passed | Real sign-in, Projects dashboard, persisted project/task, and realtime Kanban connection |
+| Card-free memory footprint | Passed | `docker stats`: 134.7 MiB after restart; below Render Free 512 MB limit |
+| Compose composite restart/persistence | Passed | Clean shutdown exit 0; API ready; Notifications healthy; refresh session, attachment, Data Protection key, and WebSocket upgrade survived restart |
 | Production login UI | Passed in a real browser | Blank credentials; no demo accounts or demo password; reset-link wording visible; normal sign-in reached Projects |
 | Northflank deployment dry-run | Passed; no resources created | `node --check deploy/northflank/deploy.mjs` and default dry-run |
 | Azure Bicep compilation | Passed without warnings or errors | Compiled template at `artifacts/evidence/main.json` |
@@ -30,6 +31,14 @@ The host Release build used SDK `10.0.401`. Linux test containers resolved SDK `
 The final production-shape run used the composite API + Notifications image behind the Nginx/Blazor image, PostgreSQL 17, local private storage, Production configuration, and the same-origin refresh-cookie path. The 13 passing scenarios excluded only `Password_reset_completes`, because Production intentionally does not return a reset token. That scenario passed separately against the Development API with the final UI selector.
 
 Observed browser checks on the Production build confirmed that both login fields start empty, the development demo accounts and demo password are absent, “Send reset link” appears after selecting “Forgot password?”, and a valid account can still sign in and reach Projects.
+
+## Card-free composite rehearsal
+
+The Render Dockerfile was built and run locally with Production configuration, PostgreSQL-backed file storage and Data Protection keys, no development seed data, and the same loopback API/Notifications layout used on Render. Nginx, the API, and Notifications all ran as the non-root .NET application user. `nginx -t` passed, `/health/ready` returned healthy, the MudBlazor stylesheet returned HTTP 200, and `runtime-config.js` contained same-origin `/api/` and `/hubs/board` values.
+
+A fresh Production account completed workspace, project, task, text attachment, and background CSV export creation. The reset email was delivered through the HTTP/2 gRPC notification boundary to Mailpit and contained the configured public base URL. After restarting the container, login, task details, attachment bytes, and export bytes remained available; a password-reset token issued before restart still reset the password successfully, proving the PostgreSQL Data Protection key ring survived. The container used 134.7 MiB after restart.
+
+A real browser signed in with the restarted container's account, loaded the Projects dashboard and Kanban board, displayed the persisted task, and reported “Realtime connected.” A same-origin API check also confirmed refresh-cookie rotation, old-cookie rejection, and reuse-triggered session revocation. This is local deployment-shape evidence only, not a public Render or Neon deployment.
 
 ## Browser coverage
 
@@ -54,6 +63,8 @@ The passing Playwright suite covers:
 - [Activity audit](../artifacts/evidence/production-shape/04-activity-audit.png)
 - [Background export](../artifacts/evidence/production-shape/05-background-export.png)
 - [Production login hardening](../artifacts/evidence/production-shape/06-production-login.png)
+- [Card-free Projects dashboard](../artifacts/evidence/card-free/01-projects.png)
+- [Card-free Kanban board](../artifacts/evidence/card-free/02-kanban.png)
 - [Demo recording](../artifacts/evidence/production-shape/teamflow-demo.webm)
 - [Compiled Azure template](../artifacts/evidence/main.json)
 - [Focused security-audit migration SQL](../artifacts/evidence/security-audit.sql)
@@ -86,7 +97,8 @@ The following are implemented or documented but were **not** exercised end-to-en
 - Azure deployment, `az deployment group validate`, private endpoints/DNS, NAT attachment, managed identities, and custom domains.
 - Live Azure Blob or Azurite attachment/export behavior. Local private storage is verified; Azure configuration and unit validation are verified.
 - A production SMTP provider. MailKit delivery was verified against Mailpit only.
-- GitHub Actions execution. The workflow is present but this workspace has no Git remote/CI run.
+- Render and Neon account/resource creation, a public HTTPS URL, and live provider verification. The card-free topology passed local Production-image rehearsal only.
+- GitHub Actions execution for the card-free working-tree changes. The prior commit's [TeamFlow CI run](https://github.com/SynJax200/teamflow/actions/runs/46178298363) passed; the new changes still require a remote CI run after they are pushed.
 - Production backup/restore, secret rotation, load testing, failover, and multi-replica SignalR behavior.
 
 ## Known product limitations

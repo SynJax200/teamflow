@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -5,10 +6,11 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TeamFlow.Application.Abstractions;
 using TeamFlow.Domain;
 using TeamFlow.Infrastructure.Identity;
+using TeamFlow.Infrastructure.Storage;
 
 namespace TeamFlow.Infrastructure.Persistence;
 
-public sealed class TeamFlowDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>, IAppDbContext
+public sealed class TeamFlowDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>, IAppDbContext, IDataProtectionKeyContext
 {
     private readonly ITenantContext _tenantContext;
 
@@ -31,6 +33,8 @@ public sealed class TeamFlowDbContext : IdentityDbContext<AppUser, IdentityRole<
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OutboxEmail> OutboxEmails => Set<OutboxEmail>();
     public DbSet<SecurityEvent> SecurityEvents => Set<SecurityEvent>();
+    public DbSet<StoredFileContent> FileContents => Set<StoredFileContent>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

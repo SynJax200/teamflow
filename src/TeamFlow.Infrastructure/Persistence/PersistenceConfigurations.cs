@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TeamFlow.Domain;
 using TeamFlow.Infrastructure.Identity;
+using TeamFlow.Infrastructure.Storage;
 
 namespace TeamFlow.Infrastructure.Persistence;
 
@@ -170,6 +171,17 @@ internal sealed class SecurityEventConfiguration : IEntityTypeConfiguration<Secu
         builder.HasIndex(x => x.OccurredAt);
         builder.HasIndex(x => new { x.UserId, x.OccurredAt });
         builder.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+internal sealed class StoredFileContentConfiguration : IEntityTypeConfiguration<StoredFileContent>
+{
+    public void Configure(EntityTypeBuilder<StoredFileContent> builder)
+    {
+        builder.ToTable("FileContents");
+        builder.HasKey(x => x.BlobKey);
+        builder.Property(x => x.BlobKey).HasMaxLength(300).IsRequired();
+        builder.Property(x => x.Content).IsRequired();
     }
 }
 

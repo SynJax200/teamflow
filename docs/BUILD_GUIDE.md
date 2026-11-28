@@ -40,7 +40,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
 
 ## Migrations
 
-The original `InitialCreate` and `EmailOutbox` migrations remain the schema baseline. `SecurityAudit` adds only `SecurityEvents`, its foreign key, and two indexes. The current model snapshot and migration designer are checked in.
+The original `InitialCreate` and `EmailOutbox` migrations remain the schema baseline. `SecurityAudit` adds only `SecurityEvents`, its foreign key, and two indexes. `PostgresPersistence` adds the PostgreSQL file-content and Data Protection key tables. The current model snapshot and migration designers are checked in.
 
 Generate SQL for that focused upgrade:
 

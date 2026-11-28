@@ -58,9 +58,12 @@ builder.Services.AddScoped<IUserDirectory, UserDirectory>();
 builder.Services.AddScoped<AuthCookieService>();
 builder.Services.AddSingleton<JwtTokenService>();
 
-builder.Services.AddDataProtection()
-    .SetApplicationName("TeamFlow")
-    .PersistKeysToFileSystem(new DirectoryInfo(Path.IsPathRooted(builder.Configuration["DataProtection:KeysDirectory"] ?? "App_Data/dp-keys")
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("TeamFlow");
+if ((builder.Configuration["DataProtection:Provider"] ?? "FileSystem").Equals("Postgres", StringComparison.OrdinalIgnoreCase))
+    dataProtection.PersistKeysToDbContext<TeamFlowDbContext>();
+else
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(Path.IsPathRooted(builder.Configuration["DataProtection:KeysDirectory"] ?? "App_Data/dp-keys")
         ? builder.Configuration["DataProtection:KeysDirectory"]!
         : Path.Combine(builder.Environment.ContentRootPath, builder.Configuration["DataProtection:KeysDirectory"] ?? "App_Data/dp-keys")));
 
@@ -165,16 +168,23 @@ builder.Services.AddSingleton<IBackgroundTaskQueue>(services => services.GetRequ
 builder.Services.AddHostedService<QueuedHostedService>();
 
 var storageProvider = builder.Configuration["FileStorage:Provider"] ?? "Local";
-IFileStorage fileStorage = storageProvider.Equals("AzureBlob", StringComparison.OrdinalIgnoreCase)
-    ? new AzureBlobFileStorage(
-        builder.Configuration["FileStorage:ConnectionString"] ?? string.Empty,
-        builder.Configuration["FileStorage:ContainerName"] ?? "teamflow-private")
-    : storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase)
-        ? new LocalFileStorage(Path.IsPathRooted(builder.Configuration["FileStorage:RootPath"] ?? "App_Data/uploads")
-            ? builder.Configuration["FileStorage:RootPath"]!
-            : Path.Combine(builder.Environment.ContentRootPath, builder.Configuration["FileStorage:RootPath"] ?? "App_Data/uploads"))
-        : throw new InvalidOperationException("FileStorage:Provider must be Local or AzureBlob.");
-builder.Services.AddSingleton(fileStorage);
+if (storageProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IFileStorage, PostgresFileStorage>();
+}
+else
+{
+    IFileStorage fileStorage = storageProvider.Equals("AzureBlob", StringComparison.OrdinalIgnoreCase)
+        ? new AzureBlobFileStorage(
+            builder.Configuration["FileStorage:ConnectionString"] ?? string.Empty,
+            builder.Configuration["FileStorage:ContainerName"] ?? "teamflow-private")
+        : storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase)
+            ? new LocalFileStorage(Path.IsPathRooted(builder.Configuration["FileStorage:RootPath"] ?? "App_Data/uploads")
+                ? builder.Configuration["FileStorage:RootPath"]!
+                : Path.Combine(builder.Environment.ContentRootPath, builder.Configuration["FileStorage:RootPath"] ?? "App_Data/uploads"))
+            : throw new InvalidOperationException("FileStorage:Provider must be Local, Postgres, or AzureBlob.");
+    builder.Services.AddSingleton(fileStorage);
+}
 
 builder.Services.AddControllers()
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));

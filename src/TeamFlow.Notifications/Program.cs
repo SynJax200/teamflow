@@ -1,6 +1,9 @@
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using TeamFlow.Notifications.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options =>
+    options.ConfigureEndpointDefaults(endpoint => endpoint.Protocols = HttpProtocols.Http2));
 
 var grpcApiKey = builder.Configuration["Grpc:ApiKey"];
 if (string.IsNullOrWhiteSpace(grpcApiKey) || grpcApiKey.Length < 32)

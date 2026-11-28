@@ -2,7 +2,7 @@
 
 ## Scope
 
-This runbook covers local Compose operation, the prepared Northflank free-hosting topology, and the Azure Bicep topology in `infra/main.bicep`. Azure deployment is supplied as source and **has not been executed or verified** in this environment. Northflank resources are also not live until the apply procedure and public verification below have succeeded. Do not treat template compilation or a dry-run as proof of a working cloud deployment.
+This runbook covers local Compose operation, the card-free Render + Neon topology, the prepared Northflank free-hosting topology, and the Azure Bicep topology in `infra/main.bicep`. Azure deployment is supplied as source and **has not been executed or verified** in this environment. Northflank resources are also not live until the apply procedure and public verification below have succeeded. Do not treat template compilation or a dry-run as proof of a working cloud deployment.
 
 ## Configuration reference
 
@@ -14,11 +14,12 @@ This runbook covers local Compose operation, the prepared Northflank free-hostin
 | API | `Jwt__AccessTokenMinutes` | Default 15 |
 | API | `Jwt__RefreshTokenDays` | Default 7, maximum 30 |
 | API | `Cors__AllowedOrigins__0` | Explicit web origin |
-| API | `Web__BaseUrl` | Public URL placed in invitation/reset links |
+| API | `Web__BaseUrl` | Public URL placed in invitation/reset links; Render uses `RENDER_EXTERNAL_URL` when present |
 | API | `Database__AutoMigrate` | `false` for controlled production migration |
 | API | `Seed__Enabled` | Must be `false` in production |
-| API | `DataProtection__KeysDirectory` | Persistent Identity key-ring directory |
-| API | `FileStorage__Provider` | `Local` or `AzureBlob` |
+| API | `DataProtection__Provider` | `FileSystem` or `Postgres` |
+| API | `DataProtection__KeysDirectory` | Persistent Identity key-ring directory for `FileSystem` |
+| API | `FileStorage__Provider` | `Local`, `Postgres`, or `AzureBlob` |
 | API | `FileStorage__ConnectionString` | Required for `AzureBlob` |
 | API | `FileStorage__ContainerName` | Private blob container |
 | API | `GrpcNotifications__Address` | Internal HTTP/2 endpoint |
@@ -58,6 +59,58 @@ docker compose down
 ```
 
 `docker compose down --volumes` is destructive and deletes all local data.
+
+## Card-free Render + Neon topology
+
+Use this topology when a payment card is unavailable. Render runs one public Docker web service on its Free plan; Neon supplies the PostgreSQL database. No VPS is required because the provider manages containers, TLS, routing, and the database operating system.
+
+- `teamflow` on Render: one composite container running Nginx/Blazor, API on loopback `8080`, and Notifications on loopback `8081`.
+- Same-origin `/api/`, `/hubs/`, `/health/`, and OpenAPI proxy routes preserve the first-party refresh cookie.
+- Neon PostgreSQL: application records, attachment/export bytes, and Data Protection keys. The Render filesystem is not relied on for durable data.
+- SMTP2GO on port `2525`: compatible with Render's blocked SMTP ports `25`, `465`, and `587`.
+
+The Free plan is for demos and hobby use, not production. Render spins a free web service down after 15 minutes without inbound traffic and takes about one minute to wake it. Free services have 512 MB RAM, no persistent disk, no SSH, and no uptime SLA. Neon Free requires no credit card and includes 1 GB PostgreSQL storage per project, 100 CU-hours per project per month, and scale-to-zero after five minutes of database inactivity. Exceeding free quotas can suspend service until the next period. See [Render Free](https://render.com/docs/free), [Render Docker](https://render.com/docs/docker), and [Neon pricing](https://neon.com/pricing).
+
+### Prerequisites
+
+1. Push the branch containing `render.yaml` and `deploy/render/` to GitHub.
+2. Create a Neon account and a PostgreSQL project. Prefer Singapore/AWS `ap-southeast-1` to match the Render service region. Copy the connection string and retain `sslmode=require`.
+3. Create an SMTP2GO account, SMTP user, and verified sender. Use `mail.smtp2go.com`, port `2525`, and STARTTLS.
+4. Create a Render account and connect the GitHub repository. Do not select a paid plan or persistent disk.
+
+### Deploy with the Blueprint
+
+1. In Render, choose **New → Blueprint** and select the TeamFlow repository and `main` branch.
+2. Confirm the service uses runtime `docker`, plan `free`, region `singapore`, Dockerfile `./deploy/render/Dockerfile`, and health path `/health/ready`.
+3. Enter the prompted values:
+   - `ConnectionStrings__Postgres`: the Neon connection string.
+   - `Smtp__Host`: `mail.smtp2go.com`.
+   - `Smtp__Username`, `Smtp__Password`: SMTP2GO SMTP-user credentials.
+   - `Smtp__From`: the verified sender.
+4. Render generates `Jwt__SigningKey` and `TEAMFLOW_GRPC_API_KEY`; do not reuse development keys. The startup script maps the shared gRPC secret to both API and Notifications.
+5. Apply the Blueprint and wait for the Docker build and health check. The first build can take several minutes.
+6. Open the assigned `https://<service>.onrender.com` URL only after the service reports healthy.
+
+The API reads `RENDER_EXTERNAL_URL` for invitation and password-reset links. No manual `Web__BaseUrl` update is required for the default Render hostname.
+
+### Verify the public deployment
+
+```bash
+curl --fail https://<service>.onrender.com/health/ready
+curl --fail https://<service>.onrender.com/
+curl --fail https://<service>.onrender.com/runtime-config.js
+```
+
+Then complete the authenticated browser checklist under **Post-deployment verification**. For the free-tier persistence check, register a user, upload a small attachment, issue an export, manually redeploy the Render service, and confirm the account, attachment, and export remain available. A cold start alone does not prove persistence.
+
+### Render operational limits
+
+- Keep one instance: SignalR has no backplane and export execution uses an in-memory queue.
+- Queued/processing exports and active WebSocket connections can be lost during spin-down or redeploy. Export records and completed files remain in PostgreSQL.
+- Data Protection keys and file bytes consume the same Neon 1 GB database allowance as application records.
+- Free Render PostgreSQL is intentionally not used because it expires after 30 days; Neon Free is permanent and does not require a card.
+- Configure a Render spend limit and monitor build minutes/bandwidth if the account later adds a payment method.
+- For production, move to paid always-on compute, controlled migrations, backups, a durable queue, and a SignalR backplane.
 
 ## Northflank free-hosting topology
 

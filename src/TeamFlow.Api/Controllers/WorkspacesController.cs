@@ -21,7 +21,9 @@ public sealed class WorkspacesController : ControllerBase
     {
         _sender = sender;
         _tenant = tenant;
-        var configuredUrl = configuration["Web:BaseUrl"] ?? "http://localhost:8080";
+        var configuredUrl = configuration["RENDER_EXTERNAL_URL"];
+        if (string.IsNullOrWhiteSpace(configuredUrl))
+            configuredUrl = configuration["Web:BaseUrl"] ?? "http://localhost:8080";
         if (!Uri.TryCreate(configuredUrl, UriKind.Absolute, out var webBaseUrl) ||
             (webBaseUrl.Scheme != Uri.UriSchemeHttp && webBaseUrl.Scheme != Uri.UriSchemeHttps))
             throw new InvalidOperationException("Web:BaseUrl must be an absolute HTTP(S) URL.");

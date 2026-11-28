@@ -70,6 +70,7 @@ public sealed class ApiFixture : IAsyncLifetime
             ["Seed:Enabled"] = "true",
             ["Seed:Password"] = Password,
             ["Database:AutoMigrate"] = "true",
+            ["DataProtection:Provider"] = "Postgres",
             ["FileStorage:RootPath"] = _storagePath,
             ["Web:BaseUrl"] = "http://localhost:8080",
             ["GrpcNotifications:Address"] = "http://localhost:5270",
