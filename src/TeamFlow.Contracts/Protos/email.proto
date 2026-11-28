@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+option csharp_namespace = "TeamFlow.Contracts.Email";
+
+package teamflow.email.v1;
+
+service EmailService {
+  rpc Send (SendEmailRequest) returns (SendEmailReply);
+}
+
+message SendEmailRequest {
+  string to_email = 1;
+  string subject = 2;
+  string body = 3;
+}
+
+message SendEmailReply {
+  string message_id = 1;
+}

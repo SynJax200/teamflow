@@ -1,0 +1,30 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY global.json Directory.Build.props TeamFlow.slnx dotnet-tools.json ./
+COPY src/TeamFlow.Domain/TeamFlow.Domain.csproj src/TeamFlow.Domain/
+COPY src/TeamFlow.Contracts/TeamFlow.Contracts.csproj src/TeamFlow.Contracts/
+COPY src/TeamFlow.Application/TeamFlow.Application.csproj src/TeamFlow.Application/
+COPY src/TeamFlow.Infrastructure/TeamFlow.Infrastructure.csproj src/TeamFlow.Infrastructure/
+COPY src/TeamFlow.Api/TeamFlow.Api.csproj src/TeamFlow.Api/
+COPY src/TeamFlow.Notifications/TeamFlow.Notifications.csproj src/TeamFlow.Notifications/
+RUN dotnet restore src/TeamFlow.Api/TeamFlow.Api.csproj && dotnet restore src/TeamFlow.Notifications/TeamFlow.Notifications.csproj
+COPY src/ src/
+RUN dotnet publish src/TeamFlow.Api/TeamFlow.Api.csproj -c Release -o /app/publish/api --no-restore && \
+    dotnet publish src/TeamFlow.Notifications/TeamFlow.Notifications.csproj -c Release -o /app/publish/notifications --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+WORKDIR /app
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends bash gosu && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=build /app/publish/api ./api
+COPY --from=build /app/publish/notifications ./notifications
+COPY src/TeamFlow.Api/start-sandbox.sh /app/start-sandbox.sh
+RUN chmod +x /app/start-sandbox.sh && \
+    mkdir -p /app/storage/uploads /app/storage/dp-keys && \
+    chown -R $APP_UID:$APP_UID /app/storage
+ENV ASPNETCORE_ENVIRONMENT=Production \
+    ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+USER $APP_UID
+ENTRYPOINT ["/app/start-sandbox.sh"]

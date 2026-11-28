@@ -1,0 +1,163 @@
+@inject ApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDrawer @bind-Open="_open" Anchor="Anchor.Right" Width="560px" Variant="DrawerVariant.Temporary" Elevation="8">
+    <div class="detail-panel">
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+            <MudText Typo="Typo.h5">Task details</MudText>
+            <MudIconButton Icon="Icons.Material.Filled.Close" aria-label="Close task details" OnClick="Close" />
+        </MudStack>
+        @if (_loading)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-4" />
+        }
+        else if (_detail is not null)
+        {
+            @if (_editing)
+            {
+                <TaskEditor ProjectId="@_detail.Task.Id" Task="@_detail.Task" Members="@Members" OnSaved="SaveTask" OnCancel="@(() => _editing = false)" />
+            }
+            else
+            {
+                <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-4">
+                    <MudText Typo="Typo.h6">@_detail.Task.Title</MudText>
+                    @if (CanWrite)
+                    {
+                        <MudIconButton Icon="Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit task" OnClick="@(() => _editing = true)" />
+                    }
+                </MudStack>
+                <MudText Typo="Typo.body2" Class="muted mt-2">@_detail.Task.Description</MudText>
+                <MudStack Row="true" Spacing="2" Class="mt-4 flex-wrap">
+                    <MudChip T="string" Color="Color.Primary" Size="Size.Small">@_detail.Task.Status</MudChip>
+                    <MudChip T="string" Color="@PriorityColor(_detail.Task.Priority)" Size="Size.Small">@_detail.Task.Priority</MudChip>
+                    <MudChip T="string" Color="Color.Default" Size="Size.Small">@(_detail.Task.AssigneeName ?? "Unassigned")</MudChip>
+                </MudStack>
+            }
+
+            <MudTabs Class="mt-5" TabPanelsClass="pa-3">
+                <MudTabPanel Text="Comments" Icon="Icons.Material.Filled.Comment">
+                    @if (CanWrite)
+                    {
+                        <MudTextField @bind-Value="_comment" Label="Add a comment" Variant="Variant.Outlined" Lines="2" Immediate="true" />
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small" Class="mt-2 mb-4" Disabled="_busy" OnClick="AddComment">Post comment</MudButton>
+                    }
+                    @foreach (var comment in _detail.Comments.OrderByDescending(x => x.CreatedAt))
+                    {
+                        <MudPaper Elevation="0" Class="pa-3 mb-2">
+                            <MudStack Row="true" Justify="Justify.SpaceBetween"><MudText Typo="Typo.subtitle2">@comment.AuthorName</MudText><MudText Typo="Typo.caption">@comment.CreatedAt.ToLocalTime().ToString("g")</MudText></MudStack>
+                            <MudText Typo="Typo.body2">@comment.Body</MudText>
+                        </MudPaper>
+                    }
+                    @if (_detail.Comments.Count == 0) { <MudText Typo="Typo.body2" Class="muted">No comments yet.</MudText> }
+                </MudTabPanel>
+                <MudTabPanel Text="Attachments" Icon="Icons.Material.Filled.AttachFile">
+                    @if (CanWrite)
+                    {
+                        <InputFile OnChange="Upload" accept=".png,.jpg,.jpeg,.gif,.pdf,.txt,.csv,.docx,.xlsx,.zip" />
+                        <MudText Typo="Typo.caption" Class="muted">Private files, maximum 10 MB.</MudText>
+                    }
+                    <MudList T="string" Class="mt-3">
+                        @foreach (var attachment in _detail.Attachments)
+                        {
+                            <MudListItem T="string" OnClick="@(() => Download(attachment))">
+                                <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                                    <MudText>@attachment.FileName</MudText>
+                                    <MudText Typo="Typo.caption">@FormatSize(attachment.Size)</MudText>
+                                </MudStack>
+                            </MudListItem>
+                        }
+                    </MudList>
+                </MudTabPanel>
+                <MudTabPanel Text="Activity" Icon="Icons.Material.Filled.History">
+                    <MudTimeline TimelinePosition="TimelinePosition.Start">
+                        @foreach (var activity in _detail.Activity.OrderByDescending(x => x.Timestamp))
+                        {
+                            <MudTimelineItem Color="Color.Primary" Size="Size.Small">
+                                <MudText Typo="Typo.subtitle2">@activity.Action</MudText>
+                                <MudText Typo="Typo.caption">@activity.ActorName · @activity.Timestamp.ToLocalTime().ToString("g")</MudText>
+                            </MudTimelineItem>
+                        }
+                    </MudTimeline>
+                </MudTabPanel>
+            </MudTabs>
+        }
+    </div>
+</MudDrawer>
+
+@code {
+    [Parameter, EditorRequired] public Guid TaskId { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<MembershipDto> Members { get; set; } = [];
+    [Parameter] public bool CanWrite { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnClose { get; set; }
+    [Parameter, EditorRequired] public EventCallback<TaskDto> OnTaskChanged { get; set; }
+
+    private bool _open;
+    private bool _loading;
+    private bool _editing;
+    private bool _busy;
+    private Guid? _loadedTask;
+    private string _comment = "";
+    private TaskDetailDto? _detail;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (TaskId != _loadedTask)
+        {
+            _loadedTask = TaskId; _open = TaskId != Guid.Empty; _editing = false;
+            if (_open) await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _detail = await Api.GetAsync<TaskDetailDto>($"tasks/{TaskId}"); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); await Close(); }
+        finally { _loading = false; }
+    }
+
+    private async Task AddComment()
+    {
+        if (string.IsNullOrWhiteSpace(_comment)) return;
+        _busy = true;
+        try
+        {
+            await Api.PostAsync<CommentDto>($"tasks/{TaskId}/comments", new CreateCommentRequest(_comment));
+            _comment = ""; await LoadAsync();
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task Upload(InputFileChangeEventArgs args)
+    {
+        var file = args.File;
+        if (file.Size > 10 * 1024 * 1024) { Snackbar.Add("File exceeds the 10 MB limit.", Severity.Error); return; }
+        _busy = true;
+        try
+        {
+            await using var stream = file.OpenReadStream(10 * 1024 * 1024);
+            await Api.UploadAsync<AttachmentDto>($"tasks/{TaskId}/attachments", stream, file.Name, file.ContentType);
+            await LoadAsync(); Snackbar.Add("Attachment uploaded privately.", Severity.Success);
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task Download(AttachmentDto attachment)
+    {
+        try { await Api.DownloadAsync($"attachments/{attachment.Id}/download", attachment.FileName); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+    }
+
+    private async Task SaveTask(TaskDto task)
+    {
+        _editing = false;
+        await OnTaskChanged.InvokeAsync(task);
+        await LoadAsync();
+    }
+
+    private Task Close() { _open = false; return OnClose.InvokeAsync(); }
+    private static Color PriorityColor(TaskPriority priority) => priority == TaskPriority.Critical ? Color.Error : priority == TaskPriority.High ? Color.Warning : Color.Info;
+    private static string FormatSize(long size) => size < 1024 ? $"{size} B" : size < 1024 * 1024 ? $"{size / 1024:N0} KB" : $"{size / 1024.0 / 1024:N1} MB";
+}

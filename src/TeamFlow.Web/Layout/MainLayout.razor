@@ -1,0 +1,152 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@inherits LayoutComponentBase
+@inject SessionState Session
+@inject ApiClient Api
+@inject NavigationManager Navigation
+@inject BoardRealtimeOptions RealtimeOptions
+@inject BoardRealtimeClient Realtime
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<AuthorizeView>
+    <Authorized>
+        <MudLayout>
+            <MudAppBar Elevation="0" Class="teamflow-appbar" data-workspace-id="@Session.WorkspaceId">
+                <MudIconButton Icon="Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="@(() => _drawerOpen = !_drawerOpen)" />
+                <a href="/" class="brand-lockup" aria-label="TeamFlow home">
+                    <img src="brand/teamflow-logo.png" alt="" class="brand-logo" />
+                    <span class="brand-name">TeamFlow</span>
+                </a>
+                <MudSpacer />
+                @if (Session.Workspaces.Count > 0 && Session.WorkspaceId is { } selectedWorkspaceId)
+                {
+                    <MudSelect T="Guid" Value="selectedWorkspaceId" ValueChanged="SwitchWorkspace" Label="Workspace" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="workspace-select">
+                        @foreach (var workspace in Session.Workspaces)
+                        {
+                            <MudSelectItem Value="@workspace.Id">@workspace.Name · @workspace.Role</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+                <MudIconButton Icon="Icons.Material.Filled.Notifications" Color="Color.Inherit" Href="/notifications" />
+                <MudMenu Icon="Icons.Material.Filled.AccountCircle" Color="Color.Inherit" Dense="true" AriaLabel="Account menu">
+                    <MudMenuItem Disabled="true">@Session.User?.DisplayName</MudMenuItem>
+                    <MudMenuItem Disabled="true">@Session.User?.Email</MudMenuItem>
+                    <MudDivider />
+                    <MudMenuItem OnClick="SignOut">Sign out</MudMenuItem>
+                </MudMenu>
+            </MudAppBar>
+            <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="0" Class="teamflow-drawer">
+                <MudDrawerHeader>
+                    <div class="drawer-brand">
+                        <img src="brand/teamflow-logo.png" alt="" class="brand-logo brand-logo-large" />
+                        <div><span class="brand-name">TeamFlow</span><span class="drawer-tagline">Delivery workspace</span></div>
+                    </div>
+                </MudDrawerHeader>
+                <MudNavMenu>
+                    <MudNavLink Href="/" Icon="Icons.Material.Filled.Dashboard" Match="NavLinkMatch.All">Projects</MudNavLink>
+                    <MudNavLink Href="/members" Icon="Icons.Material.Filled.Group">Members</MudNavLink>
+                    <MudNavLink Href="/activity" Icon="Icons.Material.Filled.History">Activity</MudNavLink>
+                    <MudNavLink Href="/notifications" Icon="Icons.Material.Filled.Notifications">Notifications</MudNavLink>
+                    <MudNavLink Href="/exports" Icon="Icons.Material.Filled.FileDownload">Exports</MudNavLink>
+                </MudNavMenu>
+            </MudDrawer>
+            <MudMainContent Class="pa-6 teamflow-main">
+                @if (Session.Workspace is null)
+                {
+                    <MudAlert Severity="Severity.Info">Create a workspace to begin planning delivery.</MudAlert>
+                    <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">Create workspace</MudButton>
+                }
+                else
+                {
+                    @Body
+                }
+            </MudMainContent>
+        </MudLayout>
+    </Authorized>
+    <NotAuthorized>@Body</NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _realtimeStarted;
+    private bool _realtimeStarting;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+        Realtime.TaskChanged += OnRealtimeTaskChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Session.IsAuthenticated)
+            await StartRealtimeAsync();
+    }
+
+    private Task OnRealtimeTaskChanged(TaskDto task) => InvokeAsync(StateHasChanged);
+
+    private async void OnSessionChanged()
+    {
+        try
+        {
+            await InvokeAsync(async () =>
+            {
+                StateHasChanged();
+                if (Session.IsAuthenticated)
+                    await StartRealtimeAsync();
+            });
+        }
+        catch (Exception exception)
+        {
+            Snackbar.Add($"Realtime unavailable: {exception.Message}", Severity.Warning);
+        }
+    }
+
+    private async Task StartRealtimeAsync()
+    {
+        if (_realtimeStarted || _realtimeStarting || Realtime.Connection?.State == Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected)
+            return;
+        _realtimeStarting = true;
+        try
+        {
+            await Realtime.StartAsync(RealtimeOptions.HubUrl, async () =>
+            {
+                await Session.EnsureAccessAsync();
+                return Session.AccessToken;
+            });
+            _realtimeStarted = true;
+        }
+        catch (Exception exception)
+        {
+            Snackbar.Add($"Realtime unavailable: {exception.Message}", Severity.Warning);
+        }
+        finally
+        {
+            _realtimeStarting = false;
+        }
+    }
+
+    private async Task SwitchWorkspace(Guid workspaceId)
+    {
+        var workspace = Session.Workspaces.FirstOrDefault(x => x.Id == workspaceId);
+        if (workspace is null) return;
+        await Realtime.LeaveProjectAsync();
+        Session.SelectWorkspace(workspace);
+        Navigation.NavigateTo("/");
+        StateHasChanged();
+    }
+
+    private async Task SignOut()
+    {
+        _realtimeStarted = false;
+        await Realtime.DisposeAsync();
+        await Session.SignOutAsync();
+        Navigation.NavigateTo("/login");
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+        Realtime.TaskChanged -= OnRealtimeTaskChanged;
+    }
+}

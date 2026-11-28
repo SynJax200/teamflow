@@ -1,0 +1,12 @@
+{
+  "name": "teamflow-storage",
+  "mounts": [
+    {
+      "containerMountPath": "/app/storage"
+    }
+  ],
+  "spec": {
+    "accessMode": "ReadWriteOnce",
+    "storageSize": "{{NF_VOLUME_SIZE_MB}}"
+  }
+}

@@ -1,0 +1,63 @@
+@using TeamFlow.Contracts
+<MudTextField @bind-Value="_title" Label="Task title" Variant="Variant.Outlined" Immediate="true" />
+<MudTextField @bind-Value="_description" Label="Description" Variant="Variant.Outlined" Lines="3" Immediate="true" Class="mt-3" />
+<MudSelect T="TaskPriority" @bind-Value="_priority" Label="Priority" Variant="Variant.Outlined" Immediate="true" Class="mt-3">
+    @foreach (var priority in Enum.GetValues<TaskPriority>())
+    {
+        <MudSelectItem Value="@priority">@priority</MudSelectItem>
+    }
+</MudSelect>
+<MudSelect T="string" @bind-Value="_assignee" Label="Assignee" Variant="Variant.Outlined" Immediate="true" Class="mt-3">
+    <MudSelectItem Value="@("")">Unassigned</MudSelectItem>
+    @foreach (var member in Members)
+    {
+        <MudSelectItem Value="@member.UserId.ToString()">@member.DisplayName</MudSelectItem>
+    }
+</MudSelect>
+<MudStack Row="true" Justify="Justify.FlexEnd" Class="mt-5">
+    <MudButton Variant="Variant.Text" Color="Color.Default" OnClick="Cancel">Cancel</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="Save">@(Task is null ? "Create task" : "Save task")</MudButton>
+</MudStack>
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter] public TaskDto? Task { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<MembershipDto> Members { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<TaskDto> OnSaved { get; set; }
+    [Parameter, EditorRequired] public EventCallback OnCancel { get; set; }
+    [Inject] public ApiClient Api { get; set; } = default!;
+    [Inject] public ISnackbar Snackbar { get; set; } = default!;
+
+    private string _title = "";
+    private string _description = "";
+    private TaskPriority _priority = TaskPriority.Medium;
+    private string _assignee = "";
+    private bool _busy;
+
+    protected override void OnParametersSet()
+    {
+        _title = Task?.Title ?? "";
+        _description = Task?.Description ?? "";
+        _priority = Task?.Priority ?? TaskPriority.Medium;
+        _assignee = Task?.AssigneeId?.ToString() ?? "";
+    }
+
+    private async Task Save()
+    {
+        _busy = true;
+        try
+        {
+            Guid? assigneeId = Guid.TryParse(_assignee, out var parsed) ? parsed : null;
+            TaskDto? saved;
+            if (Task is null)
+                saved = await Api.PostAsync<TaskDto>($"projects/{ProjectId}/tasks", new CreateTaskRequest(_title, _description, _priority, assigneeId));
+            else
+                saved = await Api.PutAsync<TaskDto>($"tasks/{Task.Id}", new UpdateTaskRequest(_title, _description, _priority, assigneeId, Task.RowVersion));
+            if (saved is not null) { Snackbar.Add("Task saved.", Severity.Success); await OnSaved.InvokeAsync(saved); }
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private Task Cancel() => OnCancel.InvokeAsync();
+}

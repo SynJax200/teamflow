@@ -1,0 +1,39 @@
+@page "/activity"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject ISnackbar Snackbar
+
+<MudText Typo="Typo.h4">Activity history</MudText>
+<MudText Typo="Typo.body2" Class="muted mb-5">Server-generated audit events for the active workspace.</MudText>
+@if (_loading) { <MudProgressLinear Indeterminate="true" Color="Color.Primary" /> }
+else
+{
+    <MudPaper Elevation="1" Class="pa-5">
+        <MudTimeline TimelinePosition="TimelinePosition.Start">
+            @foreach (var activity in _activity)
+            {
+                <MudTimelineItem Color="@ActivityColor(activity.Action)" Size="Size.Small">
+                    <MudText Typo="Typo.subtitle2">@FriendlyAction(activity.Action)</MudText>
+                    <MudText Typo="Typo.body2">@activity.ActorName · @activity.Timestamp.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</MudText>
+                    <MudText Typo="Typo.caption" Class="muted">@activity.EntityType · @activity.EntityId</MudText>
+                </MudTimelineItem>
+            }
+        </MudTimeline>
+        @if (_activity.Count == 0) { <MudAlert Severity="Severity.Info">No activity has been recorded yet.</MudAlert> }
+    </MudPaper>
+}
+
+@code {
+    private List<ActivityDto> _activity = [];
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _activity = (await Api.GetAsync<List<ActivityDto>>("collaboration/activity?take=100") ?? []).ToList(); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private static string FriendlyAction(string action) => action.Replace('.', ' ').Replace('_', ' ');
+    private static Color ActivityColor(string action) => action.Contains("deleted", StringComparison.OrdinalIgnoreCase) || action.Contains("removed", StringComparison.OrdinalIgnoreCase) ? Color.Error : action.Contains("created", StringComparison.OrdinalIgnoreCase) ? Color.Success : Color.Primary;
+}

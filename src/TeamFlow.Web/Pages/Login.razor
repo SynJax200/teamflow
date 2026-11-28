@@ -1,0 +1,160 @@
+@using Microsoft.AspNetCore.Components.WebAssembly.Http
+@page "/login"
+@attribute [AllowAnonymous]
+@layout TeamFlow.Web.Layout.AuthLayout
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+@inject WebRuntimeOptions Runtime
+
+<MudLayout>
+    <div class="auth-shell">
+        <section class="auth-story">
+            <MudText Typo="Typo.overline" Class="auth-overline">MULTI-TENANT DELIVERY PLATFORM</MudText>
+            <h1>Turn plans into<br />predictable delivery.</h1>
+            <p>TeamFlow brings projects, Kanban execution, workforce permissions, realtime collaboration and auditable exports into one secure workspace.</p>
+            <MudStack Row="true" Spacing="4" Class="mt-8">
+                <MudPaper Elevation="0" Class="pa-4" Style="background:rgba(255,255,255,.09);color:white;min-width:150px"><MudText Typo="Typo.h5">4 stages</MudText><MudText Typo="Typo.body2">Todo → Done</MudText></MudPaper>
+                <MudPaper Elevation="0" Class="pa-4" Style="background:rgba(255,255,255,.09);color:white;min-width:150px"><MudText Typo="Typo.h5">Live board</MudText><MudText Typo="Typo.body2">SignalR updates</MudText></MudPaper>
+                <MudPaper Elevation="0" Class="pa-4" Style="background:rgba(255,255,255,.09);color:white;min-width:150px"><MudText Typo="Typo.h5">Tenant-safe</MudText><MudText Typo="Typo.body2">Server-enforced</MudText></MudPaper>
+            </MudStack>
+        </section>
+        <section class="auth-form">
+            <MudPaper Elevation="4" Class="pa-8" Style="width:min(460px,100%);border-radius:20px">
+                <MudText Typo="Typo.h4">Welcome back</MudText>
+                <MudText Typo="Typo.body2" Class="mb-6 muted">Sign in with your TeamFlow account.</MudText>
+                <MudTextField @bind-Value="_email" Label="Email" InputType="InputType.Email" Variant="Variant.Outlined" Immediate="true" />
+                <MudTextField @bind-Value="_password" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" OnKeyDown="@(async e => { if (e.Key == "Enter") await SignInAsync(); })" />
+                @if (_error is not null)
+                {
+                    <MudAlert Severity="Severity.Error" Class="mt-3" Dense="true">@_error</MudAlert>
+                }
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Large" FullWidth="true" Class="mt-5" Disabled="_busy" OnClick="SignInAsync">
+                    @if (_busy) { <MudProgressCircular Size="Size.Small" Indeterminate="true" /> <span class="ml-2">Signing in…</span> } else { <span>Sign in</span> }
+                </MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" FullWidth="true" Class="mt-2" OnClick="@(() => _mode = "register")">Create a new account</MudButton>
+                <MudButton Variant="Variant.Text" Color="Color.Secondary" FullWidth="true" OnClick="@(() => _mode = "reset")">Forgot password?</MudButton>
+
+                @if (_mode == "register")
+                {
+                    <MudDivider Class="my-5" />
+                    <MudText Typo="Typo.h6">Create account</MudText>
+                    <MudTextField @bind-Value="_displayName" Label="Display name" Variant="Variant.Outlined" Immediate="true" Class="mt-3" />
+                    <MudTextField @bind-Value="_newPassword" Label="Password (12+ characters)" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-3" />
+                    <MudText Typo="Typo.caption" Class="muted">Use upper/lowercase, a digit and a non-alphanumeric character.</MudText>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-4" Disabled="_busy" OnClick="Register">Register</MudButton>
+                }
+                else if (_mode == "reset")
+                {
+                    <MudDivider Class="my-5" />
+                    <MudText Typo="Typo.h6">Reset password</MudText>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" Class="mt-3" Disabled="_busy" OnClick="RequestReset">Send reset link</MudButton>
+                    @if (_resetToken is not null)
+                    {
+                        <MudTextField @bind-Value="_resetToken" Label="Reset token" Variant="Variant.Outlined" Immediate="true" Class="mt-3" />
+                        <MudTextField @bind-Value="_newPassword" Label="New password" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-3" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-3" Disabled="_busy" OnClick="ResetPassword">Update password</MudButton>
+                    }
+                }
+
+                @if (Runtime.IsDevelopment)
+                {
+                    <MudDivider Class="my-5" />
+                    <MudText Typo="Typo.caption" Class="muted">Development demo accounts · password <strong>LocalDevOnly!123</strong></MudText>
+                    <MudStack Row="true" Spacing="1" Class="mt-2 flex-wrap">
+                        @foreach (var email in new[] { "alice@teamflow.dev", "bob@teamflow.dev", "dave@teamflow.dev", "charlie@teamflow.dev" })
+                        {
+                            <MudChip T="string" OnClick="@(() => UseDemo(email))">@email.Split('@')[0]</MudChip>
+                        }
+                    </MudStack>
+                }
+            </MudPaper>
+        </section>
+    </div>
+</MudLayout>
+
+@code {
+    [Parameter, SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private string _mode = "login";
+    private string _email = "";
+    private string _password = "";
+    private string _displayName = "";
+    private string _newPassword = "";
+    private string? _resetToken;
+    private string? _error;
+    private bool _busy;
+
+    private void UseDemo(string email) { _email = email; _password = "LocalDevOnly!123"; _mode = "login"; _error = null; }
+
+    private async Task SignInAsync()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            var response = await Api.PostAnonymousAsync<AuthResponse>("auth/login", new LoginRequest(_email, _password));
+            if (response is null) throw new InvalidOperationException("Sign-in response was empty.");
+            await Session.SignInAsync(response);
+            Navigation.NavigateTo(SafeReturnUrl());
+        }
+        catch (Exception exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task Register()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            var response = await Api.PostAnonymousAsync<AuthResponse>("auth/register", new RegisterRequest(_email, _displayName, _newPassword));
+            if (response is null) throw new InvalidOperationException("Registration response was empty.");
+            await Session.SignInAsync(response);
+            Navigation.NavigateTo(SafeReturnUrl());
+        }
+        catch (Exception exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private string SafeReturnUrl() =>
+        !string.IsNullOrWhiteSpace(ReturnUrl) && ReturnUrl.StartsWith('/') && !ReturnUrl.StartsWith("//")
+            ? ReturnUrl
+            : "/";
+
+    private async Task RequestReset()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            using var http = new HttpClient { BaseAddress = new Uri(Api.BaseUrl, UriKind.RelativeOrAbsolute) };
+            using var request = new HttpRequestMessage(HttpMethod.Post, "auth/forgot-password")
+            {
+                Content = JsonContent.Create(new { email = _email })
+            };
+            request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+            using var response = await http.SendAsync(request);
+            if (response.IsSuccessStatusCode)
+            {
+                var json = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
+                _resetToken = json?.GetValueOrDefault("resetToken");
+                if (_resetToken is null) Snackbar.Add("If the account exists, a reset link will be sent.", Severity.Info);
+            }
+        }
+        catch (Exception exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+
+    private async Task ResetPassword()
+    {
+        _busy = true; _error = null;
+        try
+        {
+            await Api.PostAnonymousAsync<object?>("auth/password-reset", new { email = _email, resetToken = _resetToken, newPassword = _newPassword });
+            Snackbar.Add("Password updated. Sign in with your new password.", Severity.Success);
+            _mode = "login"; _resetToken = null;
+        }
+        catch (Exception exception) { _error = exception.Message; }
+        finally { _busy = false; }
+    }
+}

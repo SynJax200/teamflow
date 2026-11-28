@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+artifacts/
+.git/
+.env
+.env.*
+!.env.example
+**/*.user
+**/TestResults/
+**/playwright-report/
+**/test-results/
+node_modules/

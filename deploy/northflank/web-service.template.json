@@ -1,0 +1,57 @@
+{
+  "name": "teamflow-web",
+  "description": "Same-origin Nginx and Blazor WebAssembly entry point",
+  "billing": {
+    "deploymentPlan": "{{NF_WEB_PLAN}}",
+    "buildPlan": "{{NF_BUILD_PLAN}}"
+  },
+  "buildSource": "git",
+  "vcsData": {
+    "projectUrl": "{{GIT_REPOSITORY_URL}}",
+    "projectType": "{{GIT_PROJECT_TYPE}}",
+    "projectBranch": "{{GIT_BRANCH}}"
+  },
+  "buildSettings": {
+    "dockerfile": {
+      "dockerFilePath": "/src/TeamFlow.Web/Dockerfile",
+      "dockerWorkDir": "/"
+    }
+  },
+  "deployment": {
+    "instances": 1,
+    "gracePeriodSeconds": 15
+  },
+  "ports": [
+    {
+      "name": "http",
+      "internalPort": 80,
+      "public": true,
+      "protocol": "HTTP"
+    }
+  ],
+  "runtimeEnvironment": {
+    "API_UPSTREAM": "{{API_UPSTREAM}}"
+  },
+  "healthChecks": [
+    {
+      "protocol": "HTTP",
+      "type": "livenessProbe",
+      "path": "/",
+      "port": 80,
+      "initialDelaySeconds": 10,
+      "periodSeconds": 30,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    },
+    {
+      "protocol": "HTTP",
+      "type": "readinessProbe",
+      "path": "/health/ready",
+      "port": 80,
+      "initialDelaySeconds": 10,
+      "periodSeconds": 15,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    }
+  ]
+}

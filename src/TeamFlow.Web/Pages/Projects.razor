@@ -1,0 +1,206 @@
+@page "/"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject SessionState Session
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<MudText Typo="Typo.h4">Projects</MudText>
+<MudText Typo="Typo.body2" Class="muted mb-6">Plan delivery, monitor workload and open a live Kanban board.</MudText>
+
+@if (Session.Workspace is null)
+{
+    <MudPaper Class="pa-6" Elevation="2">
+        <MudText Typo="Typo.h6">Create your first workspace</MudText>
+        <MudTextField @bind-Value="_workspaceName" Label="Workspace name" Variant="Variant.Outlined" />
+        <MudTextField @bind-Value="_workspaceSlug" Label="URL slug" Variant="Variant.Outlined" HelperText="Lowercase letters, numbers and hyphens" />
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Class="mt-4" Disabled="_busy" OnClick="CreateWorkspace">Create workspace</MudButton>
+    </MudPaper>
+}
+else
+{
+    <MudGrid Class="mb-6">
+        <MudItem xs="12" sm="3"><MudPaper Class="pa-4 stat-card" Elevation="1"><MudText Typo="Typo.caption">Active projects</MudText><MudText Typo="Typo.h4">@_projects.Count(x => x.Status == ProjectStatus.Active)</MudText></MudPaper></MudItem>
+        <MudItem xs="12" sm="3"><MudPaper Class="pa-4 stat-card" Elevation="1"><MudText Typo="Typo.caption">Open tasks</MudText><MudText Typo="Typo.h4">@_projects.Sum(x => x.TaskCount)</MudText></MudPaper></MudItem>
+        <MudItem xs="12" sm="3"><MudPaper Class="pa-4 stat-card" Elevation="1"><MudText Typo="Typo.caption">Your role</MudText><MudText Typo="Typo.h5">@Session.Workspace.Role</MudText></MudPaper></MudItem>
+        <MudItem xs="12" sm="3"><MudPaper Class="pa-4 stat-card" Elevation="1"><MudText Typo="Typo.caption">Workspace</MudText><MudText Typo="Typo.h5">@Session.Workspace.Slug</MudText></MudPaper></MudItem>
+    </MudGrid>
+
+    <MudButton Color="Color.Primary" Variant="Variant.Filled" StartIcon="Icons.Material.Filled.Add" Disabled="_busy || Session.Workspace.Role == WorkspaceRole.ReadOnly" OnClick="ToggleCreate">New project</MudButton>
+    @if (_showCreate)
+    {
+        <MudPaper Class="pa-5 mt-4" Elevation="2">
+            <MudText Typo="Typo.h6">Create project</MudText>
+            <MudTextField @bind-Value="_projectName" Label="Name" Variant="Variant.Outlined" Immediate="true" />
+            <MudTextField @bind-Value="_projectDescription" Label="Description" Variant="Variant.Outlined" Lines="3" Immediate="true" Class="mt-3" />
+            <MudStack Row="true" Class="mt-4">
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_busy" OnClick="CreateProject">Create</MudButton>
+                <MudButton Color="Color.Default" Variant="Variant.Text" OnClick="@(() => _showCreate = false)">Cancel</MudButton>
+            </MudStack>
+        </MudPaper>
+    }
+
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-6" />
+    }
+    else
+    {
+        <MudGrid Class="mt-5">
+            @foreach (var project in _projects)
+            {
+                <MudItem xs="12" sm="6" lg="4">
+                    <MudCard Elevation="2" Class="h-100" data-project-id="@project.Id">
+                        <MudCardContent>
+                            <MudStack Row="true" Justify="Justify.SpaceBetween">
+                                <MudText Typo="Typo.h6">@project.Name</MudText>
+                                <MudChip T="string" Size="Size.Small" Color="@(project.Status == ProjectStatus.Active ? Color.Success : Color.Default)">@project.Status</MudChip>
+                            </MudStack>
+                            @if (_editingProjectId == project.Id)
+                            {
+                                <MudTextField @bind-Value="_editName" Label="Project name" Variant="Variant.Outlined" Immediate="true" Class="mt-3" />
+                                <MudTextField @bind-Value="_editDescription" Label="Project description" Variant="Variant.Outlined" Lines="3" Immediate="true" Class="mt-3" />
+                                <MudStack Row="true" Class="mt-3">
+                                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Size="Size.Small" Disabled="_busy" OnClick="@(() => SaveProject(project))">Save project</MudButton>
+                                    <MudButton Color="Color.Default" Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="@(() => _editingProjectId = null)">Cancel</MudButton>
+                                </MudStack>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.body2" Class="muted mt-2">@project.Description</MudText>
+                                <MudText Typo="Typo.caption" Class="mt-4">Created @project.CreatedAt.ToLocalTime().ToString("dd MMM yyyy") · @project.TaskCount tasks</MudText>
+                            }
+                        </MudCardContent>
+                        <MudCardActions>
+                            <MudButton Href="@($"/projects/{project.Id}")" Color="Color.Primary" Variant="Variant.Text">Open board</MudButton>
+                            @if (Session.Workspace.Role != WorkspaceRole.ReadOnly)
+                            {
+                                <MudIconButton Icon="Icons.Material.Filled.Edit" Size="Size.Small" Color="Color.Default" aria-label="Edit project" OnClick="@(() => EditProject(project))" />
+                            }
+                            @if (project.Status == ProjectStatus.Active && Session.Workspace.Role is WorkspaceRole.Owner or WorkspaceRole.Admin)
+                            {
+                                <MudIconButton Icon="Icons.Material.Filled.Archive" Size="Size.Small" Color="Color.Default" aria-label="Archive project" OnClick="@(() => Archive(project))" />
+                            }
+                        </MudCardActions>
+                    </MudCard>
+                </MudItem>
+            }
+            @if (_projects.Count == 0)
+            {
+                <MudItem xs="12"><MudAlert Severity="Severity.Info">No projects yet. Create one to start your first board.</MudAlert></MudItem>
+            }
+        </MudGrid>
+    }
+}
+
+@code {
+    private List<ProjectDto> _projects = [];
+    private string _workspaceName = "";
+    private string _workspaceSlug = "";
+    private string _projectName = "";
+    private string _projectDescription = "";
+    private Guid? _editingProjectId;
+    private string _editName = "";
+    private string _editDescription = "";
+    private bool _showCreate;
+    private bool _loading = true;
+    private bool _busy;
+    private Guid? _loadedWorkspace;
+
+    protected override void OnInitialized()
+    {
+        Session.Changed += OnSessionChanged;
+    }
+
+    private async void OnSessionChanged()
+    {
+        if (_loadedWorkspace != Session.WorkspaceId)
+        {
+            await InvokeAsync(async () =>
+            {
+                if (_loadedWorkspace == Session.WorkspaceId) return;
+                _loadedWorkspace = Session.WorkspaceId;
+                await LoadAsync();
+                StateHasChanged();
+            });
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedWorkspace != Session.WorkspaceId)
+        {
+            _loadedWorkspace = Session.WorkspaceId;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        if (Session.WorkspaceId is null) { _projects = []; _loading = false; return; }
+        _loading = true;
+        try { _projects = (await Api.GetAsync<List<ProjectDto>>($"workspaces/{Session.WorkspaceId}/projects") ?? []).ToList(); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private void ToggleCreate() { _showCreate = !_showCreate; _projectName = ""; _projectDescription = ""; }
+
+    private async Task CreateWorkspace()
+    {
+        _busy = true;
+        try
+        {
+            var workspace = await Api.PostAsync<WorkspaceDto>("workspaces", new CreateWorkspaceRequest(_workspaceName, _workspaceSlug));
+            if (workspace is not null) { await Session.LoadWorkspacesAsync(); Session.SelectWorkspace(workspace); await LoadAsync(); }
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task CreateProject()
+    {
+        _busy = true;
+        try
+        {
+            await Api.PostAsync<ProjectDto>("projects", new CreateProjectRequest(_projectName, _projectDescription));
+            _showCreate = false; await LoadAsync(); Snackbar.Add("Project created.", Severity.Success);
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private void EditProject(ProjectDto project)
+    {
+        _editingProjectId = project.Id;
+        _editName = project.Name;
+        _editDescription = project.Description;
+    }
+
+    private async Task SaveProject(ProjectDto project)
+    {
+        _busy = true;
+        try
+        {
+            await Api.PutAsync<ProjectDto>($"projects/{project.Id}", new UpdateProjectRequest(_editName, _editDescription));
+            _editingProjectId = null;
+            await LoadAsync();
+            Snackbar.Add("Project updated.", Severity.Success);
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task Archive(ProjectDto project)
+    {
+        _busy = true;
+        try { await Api.PostAsync<object?>($"projects/{project.Id}/archive"); await LoadAsync(); Snackbar.Add("Project archived.", Severity.Success); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    public void Dispose()
+    {
+        Session.Changed -= OnSessionChanged;
+    }
+}

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TeamFlow.Contracts\TeamFlow.Contracts.csproj" />
+    <Protobuf Include="..\TeamFlow.Contracts\Protos\email.proto" GrpcServices="Server" Link="Protos\email.proto" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore" Version="2.85.0" />
+    <PackageReference Include="MailKit" Version="4.18.2" />
+  </ItemGroup>
+
+</Project>

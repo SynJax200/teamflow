@@ -1,0 +1,78 @@
+@page "/exports"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<MudText Typo="Typo.h4">CSV exports</MudText>
+<MudText Typo="Typo.body2" Class="muted mb-5">Exports run in the background and remain private to the requesting user.</MudText>
+<MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="Icons.Material.Filled.FileDownload" Disabled="_busy" OnClick="QueueExport">Export workspace tasks</MudButton>
+@if (_loading) { <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-5" /> }
+else
+{
+    <MudTable T="ExportJobDto" Items="_jobs" Hover="true" Class="mt-5">
+        <HeaderContent><MudTh>Requested</MudTh><MudTh>Status</MudTh><MudTh>Completed</MudTh><MudTh>Details</MudTh><MudTh>Download</MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Requested">@context.CreatedAt.ToLocalTime().ToString("g")</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@ExportColor(context.Status)">@context.Status</MudChip></MudTd>
+            <MudTd DataLabel="Completed">@context.CompletedAt?.ToLocalTime().ToString("g")</MudTd>
+            <MudTd DataLabel="Details">@context.Error</MudTd>
+            <MudTd DataLabel="Download">
+                @if (context.Status == ExportStatus.Completed)
+                {
+                    <MudIconButton Icon="Icons.Material.Filled.Download" Size="Size.Small" Color="Color.Primary" aria-label="Download export" OnClick="@(() => Download(context))" />
+                }
+                else if (context.Status is ExportStatus.Queued or ExportStatus.Processing)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" />
+                }
+                else if (context.Status == ExportStatus.Failed)
+                {
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Disabled="_busy" OnClick="QueueExport">Retry export</MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    [SupplyParameterFromQuery] public Guid? ProjectId { get; set; }
+    private List<ExportJobDto> _jobs = [];
+    private bool _loading = true;
+    private bool _busy;
+    private System.Threading.Timer? _timer;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadAsync();
+        _timer ??= new System.Threading.Timer(async _ => await InvokeAsync(LoadAsync), null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _jobs = (await Api.GetAsync<List<ExportJobDto>>("exports") ?? []).OrderByDescending(x => x.CreatedAt).ToList();
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _loading = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private async Task QueueExport()
+    {
+        _busy = true;
+        try { await Api.PostAsync<ExportJobDto>("exports/tasks", new CreateExportRequest(ProjectId ?? Guid.Empty)); Snackbar.Add("Export queued. Processing happens in the background.", Severity.Success); await LoadAsync(); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task Download(ExportJobDto job)
+    {
+        try { await Api.DownloadAsync($"exports/{job.Id}/download", $"teamflow-tasks-{job.Id:N}.csv"); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+    }
+
+    private static Color ExportColor(ExportStatus status) => status == ExportStatus.Completed ? Color.Success : status == ExportStatus.Failed ? Color.Error : Color.Info;
+
+    public void Dispose() => _timer?.Dispose();
+}

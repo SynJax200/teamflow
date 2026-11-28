@@ -1,0 +1,79 @@
+{
+  "name": "teamflow-api",
+  "description": "TeamFlow API with an internal notifications gRPC service",
+  "tags": ["teamflow-api"],
+  "billing": {
+    "deploymentPlan": "{{NF_API_PLAN}}",
+    "buildPlan": "{{NF_BUILD_PLAN}}"
+  },
+  "buildSource": "git",
+  "vcsData": {
+    "projectUrl": "{{GIT_REPOSITORY_URL}}",
+    "projectType": "{{GIT_PROJECT_TYPE}}",
+    "projectBranch": "{{GIT_BRANCH}}"
+  },
+  "buildSettings": {
+    "dockerfile": {
+      "dockerFilePath": "/src/TeamFlow.Api/Dockerfile.sandbox",
+      "dockerWorkDir": "/"
+    }
+  },
+  "deployment": {
+    "instances": 1,
+    "gracePeriodSeconds": 30
+  },
+  "ports": [
+    {
+      "name": "http",
+      "internalPort": 8080,
+      "public": false,
+      "vpcAccessible": true,
+      "protocol": "HTTP"
+    }
+  ],
+  "runtimeEnvironment": {
+    "ASPNETCORE_ENVIRONMENT": "Production",
+    "Database__AutoMigrate": "true",
+    "Seed__Enabled": "false",
+    "FileStorage__Provider": "Local",
+    "FileStorage__RootPath": "/app/storage/uploads",
+    "DataProtection__KeysDirectory": "/app/storage/dp-keys",
+    "GrpcNotifications__Address": "http://127.0.0.1:8081",
+    "Serilog__SeqUrl": ""
+  },
+  "healthChecks": [
+    {
+      "protocol": "HTTP",
+      "type": "startupProbe",
+      "path": "/health/ready",
+      "port": 8080,
+      "initialDelaySeconds": 10,
+      "periodSeconds": 10,
+      "timeoutSeconds": 5,
+      "failureThreshold": 30
+    },
+    {
+      "protocol": "HTTP",
+      "type": "livenessProbe",
+      "path": "/health/live",
+      "port": 8080,
+      "initialDelaySeconds": 30,
+      "periodSeconds": 30,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    },
+    {
+      "protocol": "HTTP",
+      "type": "readinessProbe",
+      "path": "/health/ready",
+      "port": 8080,
+      "initialDelaySeconds": 10,
+      "periodSeconds": 15,
+      "timeoutSeconds": 5,
+      "failureThreshold": 3
+    }
+  ],
+  "createOptions": {
+    "volumesToAttach": ["teamflow-storage"]
+  }
+}

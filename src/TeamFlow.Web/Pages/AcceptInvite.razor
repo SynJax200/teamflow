@@ -1,0 +1,65 @@
+@page "/accept-invite"
+@attribute [Authorize]
+@layout TeamFlow.Web.Layout.AuthLayout
+@inject ApiClient Api
+@inject SessionState Session
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="py-12">
+    <MudPaper Elevation="4" Class="pa-8">
+        <MudText Typo="Typo.h4">Accept workspace invitation</MudText>
+        <MudText Typo="Typo.body2" Class="muted mb-5">Review the invitation and join using the account signed in as @Session.User?.Email.</MudText>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+        }
+        @if (_accepted is not null)
+        {
+            <MudAlert Severity="Severity.Success" Class="mb-4">You joined @_accepted.Name.</MudAlert>
+        }
+        else
+        {
+            <MudTextField @bind-Value="_token" Label="Invitation token" Variant="Variant.Outlined" Immediate="true" Disabled="_busy" />
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-5" Disabled="_busy || string.IsNullOrWhiteSpace(_token)" OnClick="AcceptAsync">
+                @if (_busy) { <MudProgressCircular Size="Size.Small" Indeterminate="true" /> <span class="ml-2">Accepting…</span> } else { <span>Accept invitation</span> }
+            </MudButton>
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    [Parameter, SupplyParameterFromQuery(Name = "token")]
+    public string? Token { get; set; }
+
+    private string _token = "";
+    private string? _error;
+    private WorkspaceDto? _accepted;
+    private bool _busy;
+
+    protected override void OnParametersSet() => _token = Token ?? _token;
+
+    private async Task AcceptAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var workspace = await Api.PostAsync<WorkspaceDto>("invitations/accept", new AcceptInviteRequest(_token));
+            if (workspace is null)
+                throw new InvalidOperationException("Invitation response was empty.");
+            _accepted = workspace;
+            await Session.LoadWorkspacesAsync(preferredWorkspaceId: workspace.Id);
+            Snackbar.Add($"Joined {workspace.Name}.", Severity.Success);
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

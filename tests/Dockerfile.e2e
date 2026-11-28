@@ -1,0 +1,28 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+COPY global.json Directory.Build.props TeamFlow.slnx ./
+COPY src/TeamFlow.Domain/TeamFlow.Domain.csproj src/TeamFlow.Domain/
+COPY src/TeamFlow.Contracts/TeamFlow.Contracts.csproj src/TeamFlow.Contracts/
+COPY tests/TeamFlow.E2E/TeamFlow.E2E.csproj tests/TeamFlow.E2E/
+
+RUN dotnet restore tests/TeamFlow.E2E/TeamFlow.E2E.csproj
+
+COPY src/TeamFlow.Domain/ src/TeamFlow.Domain/
+COPY src/TeamFlow.Contracts/ src/TeamFlow.Contracts/
+COPY tests/TeamFlow.E2E/*.cs tests/TeamFlow.E2E/
+RUN dotnet build tests/TeamFlow.E2E/TeamFlow.E2E.csproj -c Release --no-restore
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS test
+WORKDIR /src
+
+COPY --from=build /src/tests/TeamFlow.E2E/bin/Release/net10.0/playwright.ps1 /tmp/playwright.ps1
+COPY --from=build /src/tests/TeamFlow.E2E/bin/Release/net10.0/Microsoft.Playwright.dll /tmp/Microsoft.Playwright.dll
+COPY --from=build /src/tests/TeamFlow.E2E/bin/Release/net10.0/.playwright /tmp/.playwright
+RUN pwsh /tmp/playwright.ps1 install --with-deps chromium
+
+COPY --from=build /src/src /src/src
+COPY --from=build /src/tests /src/tests
+
+ENTRYPOINT ["dotnet", "vstest", "tests/TeamFlow.E2E/bin/Release/net10.0/TeamFlow.E2E.dll"]
+CMD ["--logger:console;verbosity=minimal"]

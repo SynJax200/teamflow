@@ -1,0 +1,32 @@
+## .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+artifacts/
+TestResults/
+
+## Local data and secrets
+App_Data/
+uploads/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+appsettings.Development.local.json
+secrets.json
+
+## Frontend/test output
+playwright-report/
+test-results/
+coverage/
+node_modules/
+
+## IDE
+.idea/
+.vscode/

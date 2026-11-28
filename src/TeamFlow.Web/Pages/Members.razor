@@ -1,0 +1,110 @@
+@page "/members"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject SessionState Session
+@inject ISnackbar Snackbar
+
+<MudText Typo="Typo.h4">Members</MudText>
+<MudText Typo="Typo.body2" Class="muted mb-5">Manage who can access @Session.Workspace?.Name. Roles are enforced by the API on every operation.</MudText>
+@if (Session.Workspace?.Role is WorkspaceRole.Owner or WorkspaceRole.Admin)
+{
+    <MudPaper Class="pa-5 mb-5" Elevation="2">
+        <MudText Typo="Typo.h6">Invite a member</MudText>
+        <MudGrid>
+            <MudItem xs="12" md="6"><MudTextField @bind-Value="_email" Label="Email" Variant="Variant.Outlined" Immediate="true" /></MudItem>
+            <MudItem xs="12" md="4"><MudSelect T="WorkspaceRole" @bind-Value="_role" Label="Role" Variant="Variant.Outlined"><MudSelectItem Value="WorkspaceRole.Member">Member</MudSelectItem><MudSelectItem Value="WorkspaceRole.ReadOnly">Read only</MudSelectItem><MudSelectItem Value="WorkspaceRole.Admin">Admin</MudSelectItem></MudSelect></MudItem>
+            <MudItem xs="12" md="2"><MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy" OnClick="Invite">Invite</MudButton></MudItem>
+        </MudGrid>
+        @if (_invitationToken is not null)
+        {
+            <MudAlert Severity="Severity.Info" Class="mt-3">Invitation token (share securely): <code>@_invitationToken</code></MudAlert>
+        }
+    </MudPaper>
+}
+
+<MudPaper Elevation="1">
+    <MudTable T="MembershipDto" Items="_members" Hover="true" Loading="_loading">
+        <HeaderContent><MudTh>Person</MudTh><MudTh>Role</MudTh><MudTh>Status</MudTh><MudTh>Actions</MudTh></HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Person"><MudText Typo="Typo.subtitle2">@context.DisplayName</MudText><MudText Typo="Typo.caption">@context.Email</MudText></MudTd>
+            <MudTd DataLabel="Role">
+                @if (CanAdmin && context.Role != WorkspaceRole.Owner)
+                {
+                    <MudSelect T="WorkspaceRole" Value="@context.Role" ValueChanged="@(role => ChangeRole(context, role))" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Style="width:140px">
+                        <MudSelectItem Value="WorkspaceRole.Member">Member</MudSelectItem><MudSelectItem Value="WorkspaceRole.ReadOnly">Read only</MudSelectItem><MudSelectItem Value="WorkspaceRole.Admin">Admin</MudSelectItem>
+                    </MudSelect>
+                }
+                else { <MudChip T="string" Size="Size.Small">@context.Role</MudChip> }
+            </MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@(context.Status == MembershipStatus.Active ? Color.Success : Color.Warning)">@context.Status</MudChip></MudTd>
+            <MudTd DataLabel="Actions">
+                @if (CanAdmin && context.Role != WorkspaceRole.Owner && context.UserId != Session.User?.Id)
+                {
+                    <MudIconButton Icon="Icons.Material.Filled.PersonRemove" Size="Size.Small" Color="Color.Error" aria-label="Remove member" OnClick="@(() => Remove(context))" />
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+</MudPaper>
+
+<MudPaper Class="pa-5 mt-5" Elevation="1">
+    <MudText Typo="Typo.h6">Accept an invitation</MudText>
+    <MudTextField @bind-Value="_acceptToken" Label="Invitation token" Variant="Variant.Outlined" Immediate="true" />
+    <MudButton Color="Color.Primary" Variant="Variant.Filled" Class="mt-3" Disabled="_busy" OnClick="Accept">Accept invitation</MudButton>
+</MudPaper>
+
+@code {
+    private List<MembershipDto> _members = [];
+    private string _email = "";
+    private WorkspaceRole _role = WorkspaceRole.Member;
+    private string _acceptToken = "";
+    private string? _invitationToken;
+    private bool _loading = true;
+    private bool _busy;
+    private bool CanAdmin => Session.Workspace?.Role is WorkspaceRole.Owner or WorkspaceRole.Admin;
+
+    protected override async Task OnParametersSetAsync() { await LoadAsync(); }
+
+    private async Task LoadAsync()
+    {
+        if (Session.WorkspaceId is not { } id) return;
+        _loading = true;
+        try { _members = (await Api.GetAsync<List<MembershipDto>>($"workspaces/{id}/members") ?? []).ToList(); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private async Task Invite()
+    {
+        _busy = true;
+        try
+        {
+            var invite = await Api.PostAsync<InvitationCreatedDto>($"workspaces/{Session.WorkspaceId}/invitations", new InviteMemberRequest(_email, _role));
+            _invitationToken = invite?.Token; _email = ""; Snackbar.Add("Invitation created.", Severity.Success);
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task ChangeRole(MembershipDto member, WorkspaceRole role)
+    {
+        try { await Api.PutAsync<object?>($"workspaces/{Session.WorkspaceId}/members/{member.UserId}/role", new { role }); await LoadAsync(); Snackbar.Add("Role updated.", Severity.Success); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); await LoadAsync(); }
+    }
+
+    private async Task Remove(MembershipDto member)
+    {
+        _busy = true;
+        try { await Api.DeleteAsync($"workspaces/{Session.WorkspaceId}/members/{member.UserId}"); await LoadAsync(); Snackbar.Add("Member removed.", Severity.Success); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+
+    private async Task Accept()
+    {
+        _busy = true;
+        try { var workspace = await Api.PostAsync<WorkspaceDto>("invitations/accept", new AcceptInviteRequest(_acceptToken)); if (workspace is not null) { await Session.LoadWorkspacesAsync(); Session.SelectWorkspace(workspace); Snackbar.Add($"Joined {workspace.Name}.", Severity.Success); await LoadAsync(); } }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _busy = false; }
+    }
+}

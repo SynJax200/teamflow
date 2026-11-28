@@ -1,0 +1,172 @@
+name: TeamFlow CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teamflow-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  SEED_PASSWORD: "LocalDevOnly!123"
+  JWT_SIGNING_KEY: "teamflow-ci-only-signing-key-with-at-least-32-bytes"
+  POSTGRES_PASSWORD: "LocalDevOnly!123"
+  NOTIFICATION_GRPC_API_KEY: "teamflow-ci-only-notification-key-with-32-plus-characters"
+  TEAMFLOW_E2E_BASE_URL: "http://localhost:8080"
+  TEAMFLOW_E2E_API_BASE_URL: "http://localhost:5297"
+  TEAMFLOW_E2E_EVIDENCE_DIR: "${{ github.workspace }}/artifacts/evidence/demo"
+
+jobs:
+  build-and-test:
+    name: Build, model check, unit and integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools and dependencies
+        run: |
+          dotnet tool restore
+          dotnet restore TeamFlow.slnx
+
+      - name: Build solution
+        run: dotnet build TeamFlow.slnx --configuration Release --no-restore
+
+      - name: Check EF model drift
+        run: |
+          dotnet ef migrations has-pending-model-changes \
+            --configuration Release \
+            --project src/TeamFlow.Infrastructure/TeamFlow.Infrastructure.csproj \
+            --startup-project src/TeamFlow.Api/TeamFlow.Api.csproj \
+            --no-build
+
+      - name: Run unit tests
+        run: |
+          dotnet test tests/TeamFlow.UnitTests/TeamFlow.UnitTests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=unit-tests.trx" \
+            --results-directory artifacts/test-results
+
+      - name: Run bUnit tests
+        run: |
+          dotnet test tests/TeamFlow.Web.Tests/TeamFlow.Web.Tests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=web-tests.trx" \
+            --results-directory artifacts/test-results
+
+      - name: Run PostgreSQL integration tests
+        run: |
+          dotnet test tests/TeamFlow.IntegrationTests/TeamFlow.IntegrationTests.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "trx;LogFileName=integration-tests.trx" \
+            --results-directory artifacts/test-results
+
+      - name: Compile Azure infrastructure
+        run: az bicep build --file infra/main.bicep
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: artifacts/test-results
+          retention-days: 14
+          if-no-files-found: warn
+
+  compose-smoke-and-e2e:
+    name: Compose smoke checks and browser workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: build-and-test
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Start local stack
+        run: |
+          docker compose up --build -d
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:5297/health/ready; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Run live API smoke
+        run: node scripts/smoke-api.mjs
+
+      - name: Run gRPC security and delivery smoke
+        run: node scripts/smoke-grpc.mjs
+
+      - name: Restore and build Playwright project
+        run: |
+          dotnet restore tests/TeamFlow.E2E/TeamFlow.E2E.csproj
+          dotnet build tests/TeamFlow.E2E/TeamFlow.E2E.csproj --configuration Release --no-restore
+
+      - name: Install Chromium
+        run: pwsh tests/TeamFlow.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+      - name: Run browser workflows and capture demo
+        run: |
+          dotnet test tests/TeamFlow.E2E/TeamFlow.E2E.csproj \
+            --configuration Release --no-build --no-restore \
+            --logger "console;verbosity=normal" \
+            --logger "trx;LogFileName=e2e-tests.trx" \
+            --results-directory artifacts/test-results
+
+      - name: Upload E2E results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: artifacts/test-results/e2e-tests.trx
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload screenshots and demo recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: teamflow-demo-evidence
+          path: artifacts/evidence/demo
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Capture container diagnostics
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=200
+          mkdir -p artifacts/diagnostics
+          docker compose logs > artifacts/diagnostics/compose.log 2>&1
+
+      - name: Upload container diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-diagnostics
+          path: artifacts/diagnostics
+          retention-days: 14
+          if-no-files-found: warn

@@ -1,0 +1,59 @@
+@page "/notifications"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject BoardRealtimeClient Realtime
+@inject ISnackbar Snackbar
+@implements IDisposable
+
+<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-5">
+    <div><MudText Typo="Typo.h4">Notifications</MudText><MudText Typo="Typo.body2" Class="muted">Task assignments and export updates appear here in realtime.</MudText></div>
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="Icons.Material.Filled.Refresh" OnClick="LoadAsync">Refresh</MudButton>
+</MudStack>
+@if (_loading) { <MudProgressLinear Indeterminate="true" Color="Color.Primary" /> }
+else
+{
+    @foreach (var notification in _notifications)
+    {
+        <MudPaper Elevation="1" Class="@(notification.ReadAt is null ? "pa-4 mb-3 notification-unread" : "pa-4 mb-3")">
+            <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                <div><MudText Typo="Typo.subtitle1">@notification.Message</MudText><MudText Typo="Typo.caption" Class="muted">@notification.Type · @notification.CreatedAt.ToLocalTime().ToString("g")</MudText></div>
+                @if (notification.ReadAt is null) { <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="@(() => MarkRead(notification))">Mark read</MudButton> }
+            </MudStack>
+        </MudPaper>
+    }
+    @if (_notifications.Count == 0) { <MudAlert Severity="Severity.Info">You are all caught up.</MudAlert> }
+}
+
+@code {
+    private List<NotificationDto> _notifications = [];
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Realtime.NotificationReceived += OnNotification;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try { _notifications = (await Api.GetAsync<List<NotificationDto>>("collaboration/notifications") ?? []).OrderByDescending(x => x.CreatedAt).ToList(); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private Task OnNotification(NotificationDto notification) => InvokeAsync(async () =>
+    {
+        _notifications.Insert(0, notification);
+        Snackbar.Add(notification.Message, Severity.Info);
+        await InvokeAsync(StateHasChanged);
+    });
+
+    private async Task MarkRead(NotificationDto notification)
+    {
+        try { await Api.PostAsync<object?>($"collaboration/notifications/{notification.Id}/read"); await LoadAsync(); }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+    }
+
+    public void Dispose() => Realtime.NotificationReceived -= OnNotification;
+}

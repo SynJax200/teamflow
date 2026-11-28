@@ -1,0 +1,17 @@
+{
+  "name": "teamflow-postgres",
+  "description": "Private PostgreSQL 17 database for TeamFlow",
+  "type": "postgresql",
+  "version": "17-latest",
+  "billing": {
+    "deploymentPlan": "{{NF_POSTGRES_PLAN}}",
+    "storage": "{{NF_POSTGRES_STORAGE_MB}}",
+    "replicas": 1
+  },
+  "tlsEnabled": true,
+  "vpcAccessible": true,
+  "externalAccessEnabled": false,
+  "customCredentials": {
+    "dbName": "teamflow"
+  }
+}

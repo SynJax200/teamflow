@@ -1,0 +1,92 @@
+﻿@using Microsoft.AspNetCore.Components.Authorization
+@using TeamFlow.Web.Services
+@implements IDisposable
+@inject SessionState Session
+@inject NavigationManager Navigation
+
+<CascadingAuthenticationState>
+    <MudThemeProvider Theme="_theme" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+    <Router AppAssembly="@typeof(App).Assembly">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="@routeData" DefaultLayout="@typeof(MainLayout)">
+                <NotAuthorized>
+                    <MudContainer Class="py-12">
+                        <MudAlert Severity="Severity.Warning">Your session has expired. Please sign in again.</MudAlert>
+                        <MudButton Href="@LoginUrl()" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">Sign in</MudButton>
+                    </MudContainer>
+                </NotAuthorized>
+                <Authorizing>
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                </Authorizing>
+            </AuthorizeRouteView>
+            <FocusOnNavigate RouteData="@routeData" Selector="h1" />
+        </Found>
+        <NotFound>
+            <MudContainer Class="py-12"><MudAlert Severity="Severity.Info">Page not found.</MudAlert></MudContainer>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>
+
+@code {
+    private readonly MudTheme _theme = new()
+    {
+        PaletteLight = new PaletteLight
+        {
+            Primary = "#0F766E",
+            PrimaryDarken = "#115E59",
+            PrimaryLighten = "#14B8A6",
+            Secondary = "#7C3AED",
+            SecondaryDarken = "#5B21B6",
+            SecondaryLighten = "#A78BFA",
+            Tertiary = "#D97706",
+            Error = "#B91C1C",
+            Warning = "#B45309",
+            Success = "#15803D",
+            Info = "#0F766E",
+            Background = "#F5F3EE",
+            Surface = "#FFFFFF",
+            AppbarBackground = "#111827",
+            AppbarText = "#F8FAFC",
+            DrawerBackground = "#111827",
+            DrawerText = "#CBD5E1",
+            DrawerIcon = "#2DD4BF",
+            TextPrimary = "#172033",
+            TextSecondary = "#64748B",
+            TextDisabled = "#94A3B8",
+            ActionDefault = "#475569",
+            ActionDisabled = "#CBD5E1",
+            LinesDefault = "#E2E8F0",
+            LinesInputs = "#CBD5E1",
+            TableStriped = "#F8FAFC"
+        },
+        Typography = new Typography
+        {
+            Default = new DefaultTypography
+            {
+                FontFamily = ["Inter", "Segoe UI", "system-ui", "sans-serif"],
+                FontSize = ".9375rem",
+                LetterSpacing = "-.01em"
+            },
+            H4 = new H4Typography { FontFamily = ["Inter", "Segoe UI", "system-ui", "sans-serif"], FontWeight = "700", LetterSpacing = "-.035em" },
+            H5 = new H5Typography { FontFamily = ["Inter", "Segoe UI", "system-ui", "sans-serif"], FontWeight = "700", LetterSpacing = "-.025em" },
+            H6 = new H6Typography { FontFamily = ["Inter", "Segoe UI", "system-ui", "sans-serif"], FontWeight = "700", LetterSpacing = "-.02em" }
+        }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.Changed += StateHasChanged;
+        await Session.InitializeAsync();
+    }
+
+    private string LoginUrl()
+    {
+        var destination = new Uri(Navigation.Uri).PathAndQuery;
+        return $"/login?returnUrl={Uri.EscapeDataString(destination)}";
+    }
+
+    public void Dispose() => Session.Changed -= StateHasChanged;
+}

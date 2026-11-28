@@ -1,0 +1,239 @@
+@page "/projects/{ProjectId:guid}"
+@attribute [Authorize]
+@inject ApiClient Api
+@inject SessionState Session
+@inject BoardRealtimeClient Realtime
+@inject ISnackbar Snackbar
+@inject IDialogService Dialog
+@implements IDisposable
+
+<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+    <div><MudButton Href="/" StartIcon="Icons.Material.Filled.ArrowBack" Variant="Variant.Text" Color="Color.Primary">Projects</MudButton><MudText Typo="Typo.h4">@(_board?.Project.Name ?? "Board")</MudText><MudText Typo="Typo.body2" Class="muted">Drag tasks between stages. The server validates every transition and broadcasts updates.</MudText></div>
+    <MudStack Row="true">
+        <MudButton Href="@($"/exports?projectId={ProjectId}")" StartIcon="Icons.Material.Filled.FileDownload" Variant="Variant.Outlined" Color="Color.Primary">Export CSV</MudButton>
+        @if (CanWrite)
+        {
+            <MudButton StartIcon="Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary" OnClick="CreateTask">New task</MudButton>
+        }
+    </MudStack>
+</MudStack>
+
+<MudStack Row="true" Spacing="3" Class="mb-4">
+    <MudTextField @bind-Value="_search" Label="Search tasks" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="Icons.Material.Filled.Search" Immediate="true" />
+    <MudSelect T="string" @bind-Value="_priorityFilter" Label="Priority" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:160px">
+        <MudSelectItem Value="@("All")">All priorities</MudSelectItem>
+        @foreach (var priority in Enum.GetValues<TaskPriority>()) { <MudSelectItem Value="@priority.ToString()">@priority</MudSelectItem> }
+    </MudSelect>
+    <MudSelect T="string" @bind-Value="_assigneeFilter" Label="Assignee" Variant="Variant.Outlined" Margin="Margin.Dense" Style="min-width:180px">
+        <MudSelectItem Value="@("All")">Everyone</MudSelectItem>
+        @foreach (var member in _members) { <MudSelectItem Value="@member.UserId.ToString()">@member.DisplayName</MudSelectItem> }
+    </MudSelect>
+    <MudSpacer />
+    <MudChip T="string" Icon="Icons.Material.Filled.Circle" Color="@(_realtime ? Color.Success : Color.Warning)" Size="Size.Small">@(_realtime ? "Realtime connected" : "Realtime reconnecting")</MudChip>
+</MudStack>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_board is not null)
+{
+    <div class="board-grid">
+        @foreach (var column in _board.Columns)
+        {
+            var tasks = Filtered(column.Tasks).OrderBy(x => x.Position).ToList();
+            <div class="board-column @(_dragOverStatus == column.Status ? "drag-over" : "")" data-status="@column.Status"
+                 @ondragover:preventDefault
+                 @ondragover="@(() => _dragOverStatus = column.Status)"
+                 @ondragenter="@(() => _dragOverStatus = column.Status)"
+                 @ondragleave="@(() => _dragOverStatus = null)"
+                 @ondrop="@(() => DropAsync(column.Status))">
+                <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-3">
+                    <MudText Typo="Typo.subtitle1"><strong>@ColumnLabel(column.Status)</strong></MudText>
+                    <MudChip T="string" Size="Size.Small">@tasks.Count</MudChip>
+                </MudStack>
+                @foreach (var task in tasks)
+                {
+                    <MudPaper Class="board-card pa-3" Elevation="1" draggable="@(CanWrite ? "true" : "false")" data-task-id="@task.Id"
+                              @ondragstart="@(() => _draggedTaskId = task.Id)"
+                              @onclick="@(() => OpenTask(task.Id))">
+                        <MudText Typo="Typo.subtitle2">@task.Title</MudText>
+                        <MudText Typo="Typo.caption" Class="muted mt-1 task-description">@task.Description</MudText>
+                        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-3">
+                            <MudChip T="string" Size="Size.Small" Color="@PriorityColor(task.Priority)">@task.Priority</MudChip>
+                            <MudText Typo="Typo.caption">@(task.AssigneeName ?? "Unassigned")</MudText>
+                        </MudStack>
+                    </MudPaper>
+                }
+                @if (tasks.Count == 0) { <MudText Typo="Typo.caption" Class="muted pa-3">Drop a task here</MudText> }
+            </div>
+        }
+    </div>
+}
+
+<TaskDetailPanel TaskId="@(_selectedTaskId ?? Guid.Empty)" Members="@_members" CanWrite="@CanWrite" OnClose="@(() => _selectedTaskId = null)" OnTaskChanged="TaskChanged" />
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    private BoardDto? _board;
+    private List<MembershipDto> _members = [];
+    private string _search = "";
+    private string _priorityFilter = "All";
+    private string _assigneeFilter = "All";
+    private bool _loading = true;
+    private bool _realtime;
+    private Guid? _draggedTaskId;
+    private TaskStatus? _dragOverStatus;
+    private Guid? _selectedTaskId;
+    private Guid? _loadedProject;
+
+    private bool CanWrite => Session.Workspace?.Role != WorkspaceRole.ReadOnly;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedProject == ProjectId && _board?.Project.Id == ProjectId) return;
+        _loadedProject = ProjectId;
+        await LoadAsync();
+        if (Session.WorkspaceId is { } workspaceId)
+        {
+            try { await Realtime.JoinProjectAsync(ProjectId, workspaceId); _realtime = Realtime.Connection?.State == Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected; }
+            catch (Exception exception) { Snackbar.Add($"Realtime join failed: {exception.Message}", Severity.Warning); }
+            finally { StateHasChanged(); }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Realtime.TaskChanged += OnRealtimeTask;
+            Realtime.ConnectionStateChanged += OnRealtimeStateChanged;
+            _realtime = Realtime.Connection?.State == Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            _board = await Api.GetAsync<BoardDto>($"projects/{ProjectId}/board");
+            if (Session.WorkspaceId is { } workspaceId)
+                _members = (await Api.GetAsync<List<MembershipDto>>($"workspaces/{workspaceId}/members") ?? []).ToList();
+        }
+        catch (Exception exception) { Snackbar.Add(exception.Message, Severity.Error); }
+        finally { _loading = false; }
+    }
+
+    private IEnumerable<TaskDto> Filtered(IEnumerable<TaskDto> tasks)
+    {
+        var query = _search.Trim();
+        return tasks.Where(task =>
+            (string.IsNullOrEmpty(query) || task.Title.Contains(query, StringComparison.OrdinalIgnoreCase) || task.Description.Contains(query, StringComparison.OrdinalIgnoreCase) || (task.AssigneeName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)) &&
+            (_priorityFilter == "All" || task.Priority.ToString() == _priorityFilter) &&
+            (_assigneeFilter == "All" || task.AssigneeId?.ToString() == _assigneeFilter));
+    }
+
+    private async Task DropAsync(TaskStatus status)
+    {
+        _dragOverStatus = null;
+        var taskId = _draggedTaskId;
+        _draggedTaskId = null;
+        if (!CanWrite || taskId is not { } id) return;
+        var task = _board?.Columns.SelectMany(x => x.Tasks).FirstOrDefault(x => x.Id == id);
+        if (task is null || task.Status == status) return;
+        var snapshot = _board;
+        var position = (_board?.Columns.FirstOrDefault(x => x.Status == status)?.Tasks.Select(x => x.Position).DefaultIfEmpty(0m).Max() ?? 0m) + 1000m;
+        var optimistic = task with { Status = status, Position = position };
+        _board = ReplaceTask(snapshot, optimistic);
+        try
+        {
+            var saved = await Api.PutAsync<TaskDto>($"tasks/{id}/move", new MoveTaskRequest(status, position, task.RowVersion));
+            if (saved is not null) _board = ReplaceTask(_board, saved);
+            Snackbar.Add($"Moved to {ColumnLabel(status)}.", Severity.Success);
+        }
+        catch (Exception exception)
+        {
+            _board = snapshot;
+            Snackbar.Add($"Move rolled back: {exception.Message}", Severity.Error);
+            await LoadAsync();
+        }
+    }
+
+    private BoardDto? ReplaceTask(BoardDto? board, TaskDto updated)
+    {
+        if (board is null) return null;
+        return board with
+        {
+            Columns = board.Columns.Select(column => column with
+            {
+                Tasks = column.Tasks
+                    .Where(x => x.Id != updated.Id)
+                    .Concat(column.Status == updated.Status ? [updated] : [])
+                    .OrderBy(x => x.Position)
+                    .ToList()
+            }).ToList()
+        };
+    }
+
+    private Task OnRealtimeTask(TaskDto task) => InvokeAsync(() =>
+    {
+        if (_board?.Project.Id == ProjectId) _board = ReplaceTask(_board, task);
+        StateHasChanged();
+    });
+
+    private void OnRealtimeStateChanged() => InvokeAsync(() =>
+    {
+        _realtime = Realtime.Connection?.State == Microsoft.AspNetCore.SignalR.Client.HubConnectionState.Connected;
+        StateHasChanged();
+    });
+
+    private void OpenTask(Guid id) => _selectedTaskId = id;
+
+    private async Task CreateTask()
+    {
+        IDialogReference dialog = null!;
+        dialog = await Dialog.ShowAsync<TaskEditor>("Create task", new DialogParameters
+        {
+            [nameof(TaskEditor.ProjectId)] = ProjectId,
+            [nameof(TaskEditor.Members)] = _members,
+            [nameof(TaskEditor.OnSaved)] = EventCallback.Factory.Create<TaskDto>(this, async task =>
+            {
+                await TaskSaved(task);
+                dialog.Close();
+            }),
+            [nameof(TaskEditor.OnCancel)] = EventCallback.Factory.Create(this, () => dialog.Close())
+        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        await dialog.Result;
+    }
+
+    private async Task TaskSaved(TaskDto task)
+    {
+        _board = ReplaceTask(_board, task);
+        await LoadAsync();
+    }
+
+    private async Task TaskChanged(TaskDto task)
+    {
+        _board = ReplaceTask(_board, task);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private static string ColumnLabel(TaskStatus status) => status switch
+    {
+        TaskStatus.Todo => "To do",
+        TaskStatus.InProgress => "In progress",
+        TaskStatus.Review => "Review",
+        TaskStatus.Done => "Done",
+        _ => status.ToString()
+    };
+
+    private static Color PriorityColor(TaskPriority priority) => priority == TaskPriority.Critical ? Color.Error : priority == TaskPriority.High ? Color.Warning : priority == TaskPriority.Medium ? Color.Info : Color.Default;
+
+    public void Dispose()
+    {
+        Realtime.TaskChanged -= OnRealtimeTask;
+        Realtime.ConnectionStateChanged -= OnRealtimeStateChanged;
+    }
+}

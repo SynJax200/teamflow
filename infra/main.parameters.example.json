@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": {
+      "value": "eastus"
+    },
+    "imageTag": {
+      "value": "local-build-001"
+    },
+    "webBaseUrl": {
+      "value": "https://teamflow.example.com"
+    },
+    "sqlAdminPassword": {
+      "value": "REPLACE_WITH_A_RANDOM_POSTGRES_PASSWORD"
+    },
+    "jwtSigningKey": {
+      "value": "REPLACE_WITH_AT_LEAST_32_RANDOM_BYTES"
+    },
+    "grpcApiKey": {
+      "value": "REPLACE_WITH_A_RANDOM_NOTIFICATION_KEY"
+    },
+    "smtpHost": {
+      "value": "smtp.example.com"
+    },
+    "smtpPort": {
+      "value": 587
+    },
+    "smtpUseStartTls": {
+      "value": true
+    },
+    "smtpUsername": {
+      "value": "REPLACE_WITH_SMTP_USERNAME"
+    },
+    "smtpPassword": {
+      "value": "REPLACE_WITH_SMTP_PASSWORD"
+    },
+    "smtpFrom": {
+      "value": "no-reply@example.com"
+    },
+    "apiMaxReplicas": {
+      "value": 1
+    }
+  }
+}

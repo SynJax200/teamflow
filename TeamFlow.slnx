@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TeamFlow.Api/TeamFlow.Api.csproj" />
+    <Project Path="src/TeamFlow.Application/TeamFlow.Application.csproj" />
+    <Project Path="src/TeamFlow.Contracts/TeamFlow.Contracts.csproj" />
+    <Project Path="src/TeamFlow.Domain/TeamFlow.Domain.csproj" />
+    <Project Path="src/TeamFlow.Infrastructure/TeamFlow.Infrastructure.csproj" />
+    <Project Path="src/TeamFlow.Notifications/TeamFlow.Notifications.csproj" />
+    <Project Path="src/TeamFlow.Web/TeamFlow.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TeamFlow.E2E/TeamFlow.E2E.csproj" />
+    <Project Path="tests/TeamFlow.IntegrationTests/TeamFlow.IntegrationTests.csproj" />
+    <Project Path="tests/TeamFlow.UnitTests/TeamFlow.UnitTests.csproj" />
+    <Project Path="tests/TeamFlow.Web.Tests/TeamFlow.Web.Tests.csproj" />
+  </Folder>
+</Solution>
