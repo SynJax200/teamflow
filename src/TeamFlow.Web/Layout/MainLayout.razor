@@ -54,12 +54,8 @@
                 @if (Session.Workspace is null)
                 {
                     <MudAlert Severity="Severity.Info">Create a workspace to begin planning delivery.</MudAlert>
-                    <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" Class="mt-4">Create workspace</MudButton>
                 }
-                else
-                {
-                    @Body
-                }
+                @Body
             </MudMainContent>
         </MudLayout>
     </Authorized>

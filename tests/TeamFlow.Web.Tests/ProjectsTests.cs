@@ -1,13 +1,18 @@
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Bunit;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using MudBlazor.Services;
 using TeamFlow.Contracts;
 using TeamFlow.Domain;
+using TeamFlow.Web.Layout;
 using TeamFlow.Web.Pages;
 using TeamFlow.Web.Services;
 
@@ -15,6 +20,36 @@ namespace TeamFlow.Web.Tests;
 
 public sealed class ProjectsTests
 {
+    [Fact]
+    public async Task Layout_renders_body_for_authenticated_user_without_workspace()
+    {
+        await using var context = new BunitContext();
+        context.Services.AddMudServices();
+        context.Services.AddAuthorizationCore();
+        context.Services.AddSingleton<IAuthorizationService, AllowAllAuthorizationService>();
+        context.Services.AddSingleton<IJSRuntime, TestJSRuntime>();
+        using var http = new HttpClient(new StubHttpHandler(_ => JsonResponse("[]")))
+        {
+            BaseAddress = new Uri("http://localhost/api/")
+        };
+        var session = new SessionState(http);
+        context.Services.AddSingleton(session);
+        context.Services.AddSingleton(new ApiClient(http, session, new TestJSRuntime()));
+        context.Services.AddSingleton(new BoardRealtimeOptions("http://localhost/hubs/board"));
+        context.Services.AddSingleton<BoardRealtimeClient>();
+
+        var authenticationState = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString())], "test"))));
+        var cut = context.Render<MainLayout>(parameters =>
+        {
+            parameters.AddCascadingValue(authenticationState);
+            parameters.Add(p => p.Body, (RenderFragment)(builder =>
+                builder.AddMarkupContent(0, "<div id='layout-body'>body</div>")));
+        });
+
+        Assert.Single(cut.FindAll("#layout-body"));
+    }
+
     [Fact]
     public async Task Edit_sends_project_name_and_description()
     {
@@ -97,6 +132,21 @@ public sealed class ProjectsTests
 
     private static HttpResponseMessage JsonResponse(string json) =>
         new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private sealed class AllowAllAuthorizationService : IAuthorizationService
+    {
+        public Task<AuthorizationResult> AuthorizeAsync(
+            ClaimsPrincipal user,
+            object? resource,
+            IEnumerable<IAuthorizationRequirement> requirements) =>
+            Task.FromResult(AuthorizationResult.Success());
+
+        public Task<AuthorizationResult> AuthorizeAsync(
+            ClaimsPrincipal user,
+            object? resource,
+            string policyName) =>
+            Task.FromResult(AuthorizationResult.Success());
+    }
 
     private sealed class TestJSRuntime : IJSRuntime
     {
