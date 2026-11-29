@@ -23,6 +23,8 @@ Verified locally on 2026-11-29 against the final source tree. Counts below are o
 | Production login UI | Passed in a real browser | Blank credentials; no demo accounts or demo password; reset-link wording visible; normal sign-in reached Projects |
 | Northflank deployment dry-run | Passed; no resources created | `node --check deploy/northflank/deploy.mjs` and default dry-run |
 | Azure Bicep compilation | Passed without warnings or errors | Compiled template at `artifacts/evidence/main.json` |
+| GitHub Actions CI | Passed | [Run 46186412922](https://github.com/SynJax200/teamflow/actions/runs/46186412922) for commit `37c22c9` |
+| Back4App root-context image smoke test | Passed locally | `docker build -f Dockerfile -t teamflow-back4app:test .`; Production container returned `Healthy` from `/health/ready`, HTTP 200 from `/`, and same-origin `/api/` and `/hubs/board` runtime configuration |
 
 The host Release build used SDK `10.0.401`. Linux test containers resolved SDK `10.0.15`. Integration and component tests ran in Linux because Windows Application Control blocked locally built integration assemblies and `AngleSharp.Css.dll` in earlier host attempts; endpoint protection was not disabled.
 
@@ -98,7 +100,6 @@ The following are implemented or documented but were **not** exercised end-to-en
 - Live Azure Blob or Azurite attachment/export behavior. Local private storage is verified; Azure configuration and unit validation are verified.
 - A production SMTP provider. MailKit delivery was verified against Mailpit only.
 - Render and Neon account/resource creation, a public HTTPS URL, and live provider verification. The card-free topology passed local Production-image rehearsal only.
-- GitHub Actions execution for the card-free working-tree changes. The prior commit's [TeamFlow CI run](https://github.com/SynJax200/teamflow/actions/runs/46178298363) passed; the new changes still require a remote CI run after they are pushed.
 - Production backup/restore, secret rotation, load testing, failover, and multi-replica SignalR behavior.
 
 ## Known product limitations
